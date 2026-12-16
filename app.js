@@ -38,8 +38,18 @@ const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1
 const today=()=>dkey(Date.now());
 const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
 const when=t=>new Date(t).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const fmtPhone=p=>String(p||'').replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/,'$1 $2 $3 $4');
-const normPhone=s=>{let d=String(s||'').replace(/\D/g,'');if(d.startsWith('00221'))d=d.slice(5);else if(d.startsWith('221')&&d.length===12)d=d.slice(3);return /^[37]\d{8}$/.test(d)?d:null};
+// Téléphones : enregistrés au format international sans « + » (ex. 221771234567). Indicatifs : UIT-T E.164.
+const COUNTRIES=[['221','Sénégal'],['223','Mali'],['224','Guinée'],['225','Côte d’Ivoire'],['226','Burkina Faso'],['227','Niger'],['228','Togo'],['229','Bénin'],['222','Mauritanie'],['220','Gambie'],['245','Guinée-Bissau'],['238','Cap-Vert'],['237','Cameroun'],['235','Tchad'],['236','Centrafrique'],['241','Gabon'],['242','Congo'],['243','RD Congo'],['240','Guinée équatoriale'],['250','Rwanda'],['257','Burundi'],['253','Djibouti'],['261','Madagascar'],['269','Comores'],['230','Maurice'],['212','Maroc'],['213','Algérie'],['216','Tunisie'],['234','Nigeria'],['233','Ghana'],['231','Libéria'],['232','Sierra Leone'],['33','France'],['32','Belgique'],['41','Suisse'],['352','Luxembourg'],['39','Italie'],['34','Espagne'],['351','Portugal'],['49','Allemagne'],['44','Royaume-Uni'],['1','États-Unis / Canada'],['971','Émirats arabes unis'],['966','Arabie saoudite'],['90','Turquie'],['86','Chine']];
+const CC=()=>(typeof db!=='undefined'&&db&&db.shop&&db.shop.cc)||(typeof ob!=='undefined'&&ob.cc)||'221';
+const fullPhone=p=>/^[37]\d{8}$/.test(String(p||''))?'221'+p:String(p||'');
+const splitCC=p=>{p=fullPhone(p);const c=COUNTRIES.map(x=>x[0]).sort((a,b)=>b.length-a.length).find(c=>p.startsWith(c));return c?[c,p.slice(c.length)]:['',p]};
+const fmtPhone=p=>{if(!p)return'';const [c,n]=splitCC(p);const loc=c==='221'?n.replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/,'$1 $2 $3 $4'):n.replace(/(\d{2})(?=\d)/g,'$1 ');return c===CC()?loc:'+'+(c?c+' ':'')+loc};
+const phEx=()=>CC()==='221'?'77 123 45 67':'';
+const phErr=()=>`Numéro incorrect.${CC()==='221'?' Exemple : 77 123 45 67.':''} Autre pays : commencez par + et l’indicatif.`;
+const PH_HINT='<p class="note" style="margin-top:-6px">Numéro d’un autre pays : commencez par + et l’indicatif (ex. +33…).</p>';
+const normPhone=(s,cc=CC())=>{const raw=String(s||'').trim();let d=raw.replace(/\D/g,'');if(!d)return null;let f;
+ if(raw.startsWith('+'))f=d;else if(d.startsWith('00'))f=d.slice(2);else if(cc==='221')f=d.startsWith('221')&&d.length===12?d:'221'+d;else f=cc+d.replace(/^0+/,'');
+ if(f.startsWith('221'))return /^221[37]\d{8}$/.test(f)?f:null;return /^[1-9]\d{7,14}$/.test(f)?f:null};
 const initial=s=>(String(s||'?').trim()[0]||'?').toUpperCase();
 const PAY={especes:'Espèces',wave:'Wave',om:'Orange Money',credit:'À crédit'};
 // Wolof : traduction à faire relire par un locuteur natif (orthographe CLAD).
@@ -78,6 +88,9 @@ const mem={};
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]??null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}},del(k){try{localStorage.removeItem(k)}catch(e){delete mem[k]}}};
 const ss={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}},del(k){try{sessionStorage.removeItem(k)}catch(e){}}};
 let db=null;try{db=JSON.parse(ls.get(KEY))}catch(e){db=null}
+// Anciennes données : numéros sénégalais à 9 chiffres => format international.
+function migratePhones(d){if(!d||!d.shop)return false;const before=JSON.stringify([d.shop.cc,d.users,d.clients]);d.shop.cc||='221';(d.users||[]).forEach(u=>{u.phone=fullPhone(u.phone)});(d.clients||[]).forEach(c=>{if(c.phone)c.phone=fullPhone(c.phone)});return before!==JSON.stringify([d.shop.cc,d.users,d.clients])}
+if(migratePhones(db))try{ls.set(KEY,JSON.stringify(db))}catch(e){}{const ph=ls.get(PKEY);if(ph&&/^[37]\d{8}$/.test(ph))ls.set(PKEY,'221'+ph)}
 lang=ls.get(LKEY)==='wo'?'wo':'fr';
 const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['fr','Français'],['wo','Wolof']].map(([k,l])=>`<button type="button" class="chip${lang===k?' on':''}" data-act="lang" data-v="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}</div>`;
 const save=()=>ls.set(KEY,JSON.stringify(db));
@@ -113,9 +126,9 @@ const prod=id=>db.products.find(p=>p.id===id);
 const client=id=>db.clients.find(c=>c.id===id);
 const live=()=>db.ops.filter(o=>!o.void);
 function log(type,data,by=me?.id,at=Date.now()){const o={id:uid(),type,at,by,...data};db.ops.push(o);return o}
-function addSale({items,extra=0,pay,client},by,at){items.forEach(i=>{const p=prod(i.pid);if(p)p.stock-=i.qty});return log('vente',{items,extra,amount:sum(items,i=>i.qty*i.price)+extra,pay,client:client||null},by,at)}
+function addSale({items,extra=0,pay,client,note,due},by,at){items.forEach(i=>{const p=prod(i.pid);if(p)p.stock-=i.qty});return log('vente',{items,extra,amount:sum(items,i=>i.qty*i.price)+extra,pay,client:client||null,...(note?{note}:{}),...(due?{due}:{})},by,at)}
 function addExpense({amount,cat,note,pay,restock},by,at){if(restock){const p=prod(restock.pid);if(p)p.stock+=restock.qty}return log('depense',{amount,cat,note:note||'',pay,restock:restock||null},by,at)}
-function addRepay({client,amount,pay},by,at){return log('remb',{client,amount,pay},by,at)}
+function addRepay({client,amount,pay,sale},by,at){return log('remb',{client,amount,pay,...(sale?{sale}:{})},by,at)}
 function voidOp(o){
  o.void=true;o.voidBy=me.id;o.voidAt=Date.now();
  if(o.type==='vente')o.items.forEach(i=>{const p=prod(i.pid);if(p)p.stock+=i.qty});
@@ -125,6 +138,20 @@ function voidOp(o){
 function cash(){let c=db.shop.cashStart||0;for(const o of live()){if(o.type==='caisse'){c+=o.delta;continue}if(o.pay!=='especes')continue;if(o.type==='vente'||o.type==='remb')c+=o.amount;if(o.type==='depense')c-=o.amount}return c}
 function owed(cid){let s=0;for(const o of live()){if(o.client!==cid)continue;if(o.type==='vente'&&o.pay==='credit')s+=o.amount;if(o.type==='remb')s-=o.amount}return s}
 const totalOwed=()=>sum(db.clients,c=>Math.max(0,owed(c.id)));
+// Détail des crédits d'un client : l'avance va à son crédit, les autres remboursements au crédit le plus ancien.
+function creditLines(cid){
+ const ops=live().filter(o=>o.client===cid).sort((a,b)=>a.at-b.at);
+ const cr=ops.filter(o=>o.type==='vente'&&o.pay==='credit').map(o=>({o,av:0,paid:0}));
+ const rb=ops.filter(o=>o.type==='remb');
+ for(const r of rb){let left=r.amount;const own=r.sale&&cr.find(c=>c.o.id===r.sale);
+  if(own){const x=Math.min(left,own.o.amount-own.av-own.paid);own.av+=x;left-=x}
+  for(const c of cr){if(left<=0)break;const x=Math.min(left,c.o.amount-c.av-c.paid);if(x>0){c.paid+=x;left-=x}}}
+ cr.forEach(c=>{c.rest=c.o.amount-c.av-c.paid;c.late=c.rest>0&&!!c.o.due&&c.o.due<today()});
+ return{cr,rb};
+}
+const dDay=k=>new Date(k+'T12:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
+const atOf=k=>!k||k===today()?Date.now():new Date(k+'T12:00').getTime();
+function clientDue(cid){const l=creditLines(cid).cr.filter(c=>c.rest>0);const d=l.filter(c=>c.o.due).map(c=>c.o.due).sort()[0]||'';return{due:d,late:l.some(c=>c.late),lateAmt:sum(l.filter(c=>c.late),'rest')}}
 function periodStart(p){const d=new Date();d.setHours(0,0,0,0);if(p==='7j')d.setDate(d.getDate()-6);if(p==='mois')d.setDate(1);return d.getTime()}
 
 function sub(){const s=db.shop.sub||(db.shop.sub={plan:'petite',trialEnd:(db.shop.created||Date.now())+TRIAL_DAYS*DAY,paidUntil:0,payments:[]});
@@ -179,7 +206,8 @@ function viewOnboard(){
  if(ob.step===1)f=`${st}<h2>Créer ma boutique</h2><p class="mute">Vous serez le propriétaire. Vous ajouterez ensuite vos vendeurs.</p>
  <form data-form="ob1"><div class="field"><label for="o-shop">Nom de la boutique</label><input id="o-shop" required maxlength="40" value="${esc(ob.shop||'')}" placeholder="Ex. Boutique Keur Serigne"></div>
  <div class="field"><label for="o-name">Votre prénom</label><input id="o-name" required maxlength="30" value="${esc(ob.name||'')}" autocomplete="given-name"></div>
- <div class="field"><label for="o-phone">Votre numéro de téléphone</label><input id="o-phone" required inputmode="tel" autocomplete="tel" value="${esc(ob.phone?fmtPhone(ob.phone):'')}" placeholder="77 123 45 67"></div>
+ <div class="field"><label for="o-cc">Pays de la boutique</label><select id="o-cc">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===(ob.cc||'221')?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div>
+ <div class="field"><label for="o-phone">Votre numéro de téléphone</label><input id="o-phone" required inputmode="tel" autocomplete="tel" value="${esc(ob.phone?fmtPhone(ob.phone):'')}" placeholder="${phEx()}"></div>${PH_HINT}
  <p class="err">${esc(ob.err||'')}</p><button class="btn pri wide">Continuer</button></form>
  <div class="demo">Pour découvrir l’application sans rien saisir : <button class="linkbtn" data-act="demo">ouvrir une boutique d’exemple</button><br>Changement de téléphone : <button class="linkbtn" data-act="restore">restaurer une sauvegarde</button></div>`;
  else f=`${st}<button class="linkbtn" data-act="obBack">${ic('back',18)} Retour</button><h2>${ob.step===2?'Choisissez votre code secret':'Tapez le code une 2e fois'}</h2><p class="mute">${ob.step===2?'6 chiffres faciles à retenir pour vous, difficiles à deviner pour les autres. Ne le donnez à personne.':'Pour être sûr qu’il n’y a pas d’erreur.'}</p>${pinHTML()}`;
@@ -193,7 +221,7 @@ function mountOnboard(){
 async function createShop(o,demo){
  const owner={id:uid(),name:o.name,phone:o.phone,role:'owner',active:true};
  await setUserPin(owner,o.pin);
- db={v:1,demo:!!demo,shop:{name:o.shop,cashStart:demo?20000:0,created:Date.now()},users:[owner],products:[],clients:[],ops:[]};
+ db={v:1,demo:!!demo,shop:{name:o.shop,cc:o.cc||'221',cashStart:demo?20000:0,created:Date.now()},users:[owner],products:[],clients:[],ops:[]};
  log('info',{text:'Boutique créée'},owner.id);
  if(demo){await seed(owner);db.shop.sub={plan:'petite',trialEnd:Date.now()+5*DAY,paidUntil:0,payments:[]}}
  const rc=demo?null:await setRecovery(owner);
@@ -203,8 +231,8 @@ async function seed(owner){
  const t0=Date.now();
  const P=[['Riz brisé 1 kg',500,430,40,10],['Sucre 1 kg',700,620,25,8],['Huile 1 L',1300,1150,18,6],['Lait en poudre sachet',250,200,60,15],['Savon',300,240,4,6],['Thé vert paquet',250,180,30,10],['Pain',150,125,20,10],['Bouteille de gaz 6 kg',3500,3200,3,2]];
  db.products=P.map(([name,price,cost,stock,alert])=>({id:uid(),name,price,cost,stock,alert}));
- const seller={id:uid(),name:'Awa',phone:'770000002',role:'seller',active:true};await setUserPin(seller,'246813');db.users.push(seller);
- const c1={id:uid(),name:'Moussa Diop',phone:'781112233'},c2={id:uid(),name:'Fatou Ndiaye',phone:''};db.clients.push(c1,c2);
+ const seller={id:uid(),name:'Awa',phone:'221770000002',role:'seller',active:true};await setUserPin(seller,'246813');db.users.push(seller);
+ const c1={id:uid(),name:'Moussa Diop',phone:'221781112233'},c2={id:uid(),name:'Fatou Ndiaye',phone:''};db.clients.push(c1,c2);
  const it=(i,q)=>{const p=db.products[i];return{pid:p.id,name:p.name,qty:q,price:p.price,cost:p.cost}};
  const h=x=>t0-x*3600e3;
  addSale({items:[it(0,2),it(1,1)],pay:'especes'},owner.id,h(5));
@@ -224,7 +252,7 @@ function viewLogin(){
  if(!auth.step){const ph=ls.get(PKEY);const u=ph&&db.users.find(x=>x.phone===ph&&x.active);if(u){auth={step:u.pin?'pin':'act',uid:u.id}}else auth={step:'phone'}}
  const u=auth.uid&&user(auth.uid);
  let f;
- if(auth.step==='phone')f=`<h2>${t('Se connecter')}</h2><p class="mute">${esc(db.shop.name)}</p><form data-form="phone"><div class="field"><label for="l-phone">${t('Votre numéro de téléphone')}</label><input id="l-phone" inputmode="tel" autocomplete="tel" required placeholder="77 123 45 67" value="${esc(auth.phone||'')}"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">${t('Continuer')}</button></form>`;
+ if(auth.step==='phone')f=`<h2>${t('Se connecter')}</h2><p class="mute">${esc(db.shop.name)}</p><form data-form="phone"><div class="field"><label for="l-phone">${t('Votre numéro de téléphone')}</label><input id="l-phone" inputmode="tel" autocomplete="tel" required placeholder="${phEx()}" value="${esc(auth.phone||'')}"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">${t('Continuer')}</button></form>`;
  else{
   if(auth.step==='rec')f=`<div class="hello"><div class="av">${esc(initial(u.name))}</div><div><b>Bonjour ${esc(u.name)}</b><div class="mute">${fmtPhone(u.phone)}</div></div></div><h2>Code de secours</h2><p class="mute">Tapez les 10 chiffres notés sur papier quand vous avez créé la boutique.</p><form data-form="rec"><div class="field"><label for="l-rec">Code de secours</label><input id="l-rec" inputmode="numeric" autocomplete="off" required placeholder="000 000 0000"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">Continuer</button></form><div class="row-btns"><button class="linkbtn" data-act="backPin">Retour</button></div>`;
   else{
@@ -273,35 +301,39 @@ function drawGrid(){const q=($('#sq')?.value||'').toLowerCase().trim();const lis
 function cartItems(){return Object.entries(S.cart).filter(([,q])=>q>0).map(([pid,qty])=>{const p=prod(pid);return{pid,name:p.name,qty,price:p.price,cost:p.cost||0}})}
 function saleTotal(){return sum(cartItems(),i=>i.qty*i.price)+num($('#sx')?.value)}
 function drawCart(){const it=cartItems();$('#scart').innerHTML=it.map(i=>`<div class="row"><div class="grow"><b>${esc(i.name)}</b><small class="mute">${fmt(i.price)} × ${i.qty}</small></div><div class="qty"><button type="button" data-act="cq" data-id="${i.pid}" data-d="-1" aria-label="Enlever un">${ic('minus',18)}</button><span>${i.qty}</span><button type="button" data-act="cq" data-id="${i.pid}" data-d="1" aria-label="Ajouter un">${ic('plus',18)}</button></div><b class="amt">${fmt(i.qty*i.price)}</b></div>`).join('');$('#stot').textContent=fmt(saleTotal())}
-function drawClientPick(){const el=$('#scl');if(S.pay!=='credit'){el.innerHTML='';return}
- el.innerHTML=`<div class="field"><label for="scs">${t('Quel client ?')}</label><select id="scs"><option value="">${t('Choisir…')}</option>${db.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${fmt(owed(c.id))}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div><div id="scn" hidden><div class="grid2"><div class="field"><label for="scnn">${t('Nom du client')}</label><input id="scnn" maxlength="40"></div><div class="field"><label for="scnp">${t('Téléphone (facultatif)')}</label><input id="scnp" inputmode="tel"></div></div></div><div class="field"><label for="sav">${t('Avance payée maintenant')} (${t('Espèces')})</label><input id="sav" inputmode="numeric" placeholder="0"></div>`}
+function drawClientPick(){const el=$('#scl');{const r=$('#srest');if(r)r.textContent=fmt(Math.max(0,saleTotal()-num($('#sav')?.value)))}if(S.pay!=='credit'){el.innerHTML='';return}
+ el.innerHTML=`<div class="field"><label for="scs">${t('Quel client ?')}</label><select id="scs"><option value="">${t('Choisir…')}</option>${db.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${fmt(owed(c.id))}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div><div id="scn" hidden><div class="grid2"><div class="field"><label for="scnn">${t('Nom du client')}</label><input id="scnn" maxlength="40"></div><div class="field"><label for="scnp">${t('Téléphone (facultatif)')}</label><input id="scnp" inputmode="tel"></div></div></div><div class="grid2"><div class="field"><label for="sav">${t('Avance payée maintenant')} (${t('Espèces')})</label><input id="sav" inputmode="numeric" placeholder="0"></div><div class="field"><label for="sdue">${t('À rembourser le')}</label><input id="sdue" type="date" min="${today()}"></div></div><div class="total" style="margin-top:0"><span>${t('Reste à payer')}</span><b id="srest">${fmt(saleTotal())}</b></div>`}
 function saleOk(){
  const items=cartItems(),extra=num($('#sx').value),err=$('#serr');
  if(!items.length&&!extra){err.textContent='Ajoutez un produit ou tapez un montant.';return}
  let cid=null;
  if(S.pay==='credit'){const v=$('#scs').value;
-  if(v==='new'){const n=$('#scnn').value.trim();if(!n){err.textContent='Tapez le nom du client.';return}const ph=$('#scnp').value.trim();if(ph&&!normPhone(ph)){err.textContent='Numéro du client incorrect.';return}const c={id:uid(),name:n,phone:ph?normPhone(ph):''};db.clients.push(c);cid=c.id}
+  if(v==='new'){const n=$('#scnn').value.trim();if(!n){err.textContent='Tapez le nom du client.';return}const ph=$('#scnp').value.trim();if(ph&&!normPhone(ph)){err.textContent=phErr();return}const c={id:uid(),name:n,phone:ph?normPhone(ph):''};db.clients.push(c);cid=c.id}
   else if(v)cid=v;else{err.textContent='Choisissez le client qui prend à crédit.';return}}
  const total=sum(items,i=>i.qty*i.price)+extra,av=S.pay==='credit'?num($('#sav').value):0;
  if(av&&av>=total){err.textContent='L’avance couvre tout : choisissez « Espèces ».';return}
- const o=addSale({items,extra,pay:S.pay,client:cid},me.id);if(av){o.avance=av;addRepay({client:cid,amount:av,pay:'especes'},me.id,o.at+1)}save();closeModal();render();toast(`${t('Vente enregistrée')} : ${fmt(o.amount)}`);showReceipt(o);
+ const due=S.pay==='credit'?($('#sdue').value||''):'';if(due&&due<today()){err.textContent='La date de remboursement est déjà passée.';return}
+ const o=addSale({items,extra,pay:S.pay,client:cid,due},me.id);if(av){o.avance=av;addRepay({client:cid,amount:av,pay:'especes',sale:o.id},me.id,o.at+1)}save();closeModal();render();toast(`${t('Vente enregistrée')} : ${fmt(o.amount)}`);showReceipt(o);
 }
 
 // ----- Reçu -----
-const waLink=(phone,text)=>`https://wa.me/${phone?'221'+phone:''}?text=${encodeURIComponent(text)}`;
+const waLink=(phone,text)=>`https://wa.me/${phone?fullPhone(phone):''}?text=${encodeURIComponent(text)}`;
 function receiptText(o){
  const c=o.client&&client(o.client),L=[db.shop.name,`${t('Reçu')} · ${when(o.at)}`,''];
  o.items.forEach(i=>L.push(`${i.qty} × ${i.name} : ${fmt(i.qty*i.price)}`));
  if(o.extra)L.push(`${t('Autre montant')} : ${fmt(o.extra)}`);
  L.push('',`${t('Total')} : ${fmt(o.amount)}`,`${t('Payé avec')} : ${t(PAY[o.pay])}`);
- if(o.pay==='credit'){if(o.avance)L.push(`${t('Avance')} : ${fmt(o.avance)}`);L.push(`${t('Reste à payer')} : ${fmt(o.amount-(o.avance||0))}`)}
+ if(o.note)L.push(`${t('Pour')} : ${o.note}`);
+ if(o.pay==='credit'){if(o.avance)L.push(`${t('Avance')} : ${fmt(o.avance)}`);L.push(`${t('Reste à payer')} : ${fmt(o.amount-(o.avance||0))}`);if(o.due)L.push(`${t('À rembourser le')} : ${dDay(o.due)}`)}
  L.push(`${t('Vendu par')} : ${user(o.by)?.name||''}`,'',t('Merci !'));
  return{text:L.join('\n'),phone:c?.phone||''};
 }
 let RC='';
-function showReceipt(o){const r=receiptText(o);RC=r.text;
- modal(t('Reçu'),`<pre class="receipt">${esc(r.text)}</pre><div class="row-btns"><a class="btn pri wa" href="${esc(waLink(r.phone,r.text))}" target="_blank" rel="noopener">${ic('chat')} ${t('Envoyer par WhatsApp')}</a><button class="btn" data-act="copyRc">${t('Copier le texte')}</button><button class="btn" data-act="close">${t('Fermer')}</button></div>`)}
-function reminderText(c){const d=fmt(owed(c.id));return lang==='wo'?`Asalaa maalekum ${c.name}. Fàttali bu jóge ${db.shop.name} : bor bi des na ${d}. Jërëjëf !`:`Bonjour ${c.name}, petit rappel de ${db.shop.name} : il reste ${d} à payer. Merci !`}
+function showReceipt(o){const r=receiptText(o);RC=r.text;RO=o;
+ modal(t('Reçu'),`<pre class="receipt">${esc(r.text)}</pre><div class="field"><label for="rph">${t('Numéro WhatsApp du client')}</label><input id="rph" inputmode="tel" placeholder="${phEx()}" value="${esc(r.phone?fmtPhone(r.phone):'')}"></div><p class="err" id="rperr"></p><div class="row-btns"><a class="btn pri wa" id="rwa" data-act="sendRc" href="${esc(waLink(r.phone,r.text))}" target="_blank" rel="noopener">${ic('chat')} ${t('Envoyer par WhatsApp')}</a><button class="btn" data-act="copyRc">${t('Copier le texte')}</button><button class="btn" data-act="close">${t('Fermer')}</button></div><p class="note">${t('Sans numéro, WhatsApp s’ouvre et vous choisissez le contact.')}</p>`)}
+let RO=null;
+function rcPhone(){const v=$('#rph')?.value.trim()||'';if(!v)return'';return normPhone(v)}
+function reminderText(c){const d=fmt(owed(c.id)),cd=clientDue(c.id),q=cd.due?` (${cd.late?'prévu le':'à payer avant le'} ${dDay(cd.due)})`:'';if(lang!=='wo')return `Bonjour ${c.name}, petit rappel de ${db.shop.name} : il reste ${d} à payer${q}. Merci !`;return lang==='wo'?`Asalaa maalekum ${c.name}. Fàttali bu jóge ${db.shop.name} : bor bi des na ${d}. Jërëjëf !`:`Bonjour ${c.name}, petit rappel de ${db.shop.name} : il reste ${d} à payer. Merci !`}
 const PAYC={especes:'#2e7d32',wave:'#1dc3f5',om:'#ff7900',credit:'#b3261e'};
 const payTiles=(id,opts,cur)=>`<div class="chips tiles" id="${id}">${Object.entries(opts).map(([k,l])=>`<button type="button" class="chip tile${k===cur?' on':''}" data-chip="${id}" data-v="${k}" aria-pressed="${k===cur}"><i class="dot" style="background:${PAYC[k]}"></i>${esc(t(l))}</button>`).join('')}</div>`;
 
@@ -328,9 +360,42 @@ function expOk(){
 // ----- Crédits -----
 let R={};
 function openRepay(cid){const c=client(cid),d=owed(cid);R={cid,pay:'especes'};
- modal(t('Le client rembourse'),`<p><b>${esc(c.name)}</b> : <b>${fmt(d)}</b></p><div class="field"><label for="ra">${t('Montant reçu')}</label><input id="ra" class="bignum" inputmode="numeric" value="${d}"></div><div class="field"><span class="lbl">${t('Payé avec')}</span>${payTiles('rpay',{especes:'Espèces',wave:'Wave',om:'Orange Money'},R.pay)}</div><p class="err" id="rerr"></p><button class="btn pri wide" data-act="repOk">${t('Enregistrer')}</button>`)}
-function repOk(){const a=num($('#ra').value),d=owed(R.cid);if(!a){$('#rerr').textContent='Tapez le montant reçu.';return}if(a>d){$('#rerr').textContent=`Le client ne doit que ${fmt(d)}.`;return}addRepay({client:R.cid,amount:a,pay:R.pay},me.id);save();closeModal();render();toast(`Remboursement enregistré : ${fmt(a)}`)}
-function openClient(id){const c=id?client(id):{name:'',phone:''};modal(id?'Modifier le client':'Nouveau client',`<form data-form="client" data-id="${id||''}"><div class="field"><label for="cn">Nom</label><input id="cn" required maxlength="40" value="${esc(c.name)}"></div><div class="field"><label for="cp">Téléphone (facultatif)</label><input id="cp" inputmode="tel" placeholder="77 123 45 67" value="${esc(c.phone?fmtPhone(c.phone):'')}"></div><p class="err" id="cerr"></p><button class="btn pri wide">Enregistrer</button>${id?`<div class="row-btns"><button type="button" class="btn danger" data-act="delClient" data-id="${id}">Supprimer ce client</button></div>`:''}</form>`)}
+ modal(t('Le client rembourse'),`<p><b>${esc(c.name)}</b> : <b>${fmt(d)}</b></p><div class="grid2"><div class="field"><label for="ra">${t('Montant reçu')}</label><input id="ra" class="bignum" inputmode="numeric" value="${d}"></div><div class="field"><label for="rd">${t('Date du remboursement')}</label><input id="rd" type="date" value="${today()}" max="${today()}"></div></div><div class="field"><span class="lbl">${t('Payé avec')}</span>${payTiles('rpay',{especes:'Espèces',wave:'Wave',om:'Orange Money'},R.pay)}</div><p class="err" id="rerr"></p><button class="btn pri wide" data-act="repOk">${t('Enregistrer')}</button>`)}
+function repOk(){const a=num($('#ra').value),d=owed(R.cid);if(!a){$('#rerr').textContent='Tapez le montant reçu.';return}if(a>d){$('#rerr').textContent=`Le client ne doit que ${fmt(d)}.`;return}const rd=$('#rd').value||today();if(rd>today()){$('#rerr').textContent='La date ne peut pas être dans le futur.';return}addRepay({client:R.cid,amount:a,pay:R.pay},me.id,atOf(rd));save();closeModal();render();toast(`Remboursement enregistré : ${fmt(a)}`)}
+let CR={};
+function openCredit(cid){CR={pay:'especes'};const td=today();
+ modal(t('Nouveau crédit'),`<div class="field"><label for="ccs">${t('Client')}</label><select id="ccs">${cid?'':`<option value="">${t('Choisir…')}</option>`}${db.clients.map(c=>`<option value="${c.id}"${c.id===cid?' selected':''}>${esc(c.name)}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div>
+ <div id="ccn" hidden><div class="grid2"><div class="field"><label for="ccnn">${t('Nom du client')}</label><input id="ccnn" maxlength="40"></div><div class="field"><label for="ccnp">${t('Téléphone (facultatif)')}</label><input id="ccnp" inputmode="tel" placeholder="${phEx()}"></div></div></div>
+ <div class="field"><label for="cca">${t('Montant du crédit')}</label><input id="cca" class="bignum" inputmode="numeric" placeholder="0" autocomplete="off"></div>
+ <div class="field"><label for="cco">${t('Pour quoi ? (facultatif)')}</label><input id="cco" maxlength="60" placeholder="Ex. riz, huile, sucre"></div>
+ <div class="grid2"><div class="field"><label for="ccd">${t('Date du crédit')}</label><input id="ccd" type="date" value="${td}" max="${td}"></div><div class="field"><label for="ccr">${t('À rembourser le')}</label><input id="ccr" type="date" min="${td}"></div></div>
+ <div class="field"><label for="ccv">${t('Avance payée (facultatif)')}</label><input id="ccv" inputmode="numeric" placeholder="0"></div>
+ <div class="field"><span class="lbl">${t('Avance payée avec')}</span>${payTiles('cpay',{especes:'Espèces',wave:'Wave',om:'Orange Money'},CR.pay)}</div>
+ <div class="total"><span>${t('Reste à payer')}</span><b id="ccrest">0 F</b></div><p class="err" id="ccerr"></p>
+ <button class="btn pri wide" data-act="creditOk">${t('Enregistrer le crédit')}</button>`);
+ if(!db.clients.length){$('#ccs').value='new';$('#ccn').hidden=false}}
+function creditRest(){const el=$('#ccrest');if(el)el.textContent=fmt(Math.max(0,num($('#cca').value)-num($('#ccv').value)))}
+function creditOk(){const err=$('#ccerr'),E2=m=>{err.textContent=m};
+ let cid=$('#ccs').value;const nn=$('#ccnn').value.trim(),np=$('#ccnp').value.trim();
+ if(!cid)return E2('Choisissez le client.');
+ if(cid==='new'){if(!nn)return E2('Tapez le nom du client.');if(np&&!normPhone(np))return E2(phErr())}
+ const amount=num($('#cca').value);if(!amount)return E2('Tapez le montant du crédit.');
+ const d=$('#ccd').value||today();if(d>today())return E2('La date du crédit ne peut pas être dans le futur.');
+ const due=$('#ccr').value||'';if(due&&due<d)return E2('La date de remboursement doit être après la date du crédit.');
+ const av=num($('#ccv').value);if(av>=amount)return E2('L’avance couvre tout le montant : ce n’est pas un crédit.');
+ if(cid==='new'){const c={id:uid(),name:nn,phone:np?normPhone(np):''};db.clients.push(c);cid=c.id}
+ const at=atOf(d);const o=addSale({items:[],extra:amount,pay:'credit',client:cid,note:$('#cco').value.trim(),due},me.id,at);
+ if(av){o.avance=av;addRepay({client:cid,amount:av,pay:CR.pay,sale:o.id},me.id,at+1)}
+ save();closeModal();render();toast(`${t('Crédit enregistré')} : ${fmt(amount-av)} ${t('à recevoir')}`)}
+function openClientCard(cid){const c=client(cid),d=owed(cid),{cr,rb}=creditLines(cid);
+ const crH=cr.slice().reverse().map(x=>{const o=x.o,what=o.note||o.items.map(i=>`${i.qty} ${i.name}`).join(', ');
+  const tag=x.rest<=0?`<span class="tag">${t('Payé')}</span>`:`<span class="tag${x.late?' warn':''}">${t('Reste')} ${fmt(x.rest)}${x.late?' · '+t('en retard'):''}</span>`;
+  return `<div class="item" style="flex-wrap:wrap"><div class="grow"><b>${day(o.at)} · ${fmt(o.amount)}</b><small class="mute">${esc([what,x.av?`${t('Avance')} ${fmt(x.av)}`:'',x.paid?`${t('Remboursé')} ${fmt(x.paid)}`:'',o.due?`${t('À rembourser le')} ${dDay(o.due)}`:''].filter(Boolean).join(' · '))}</small></div>${tag}</div>`}).join('')||`<p class="mute">${t('Aucun crédit.')}</p>`;
+ const rbH=rb.slice().reverse().map(r=>`<div class="item"><div class="grow"><b>${day(r.at)} · ${fmt(r.amount)}</b><small class="mute">${esc([t(PAY[r.pay]),r.sale?t('Avance'):'',user(r.by)?.name||''].filter(Boolean).join(' · '))}</small></div><span class="amt p">+ ${fmt(r.amount)}</span></div>`).join('')||`<p class="mute">${t('Aucun remboursement.')}</p>`;
+ modal(c.name,`<p class="mute">${c.phone?fmtPhone(c.phone):t('Pas de numéro')}</p><div class="total"><span>${t('Reste à payer')}</span><b>${fmt(Math.max(0,d))}</b></div>
+ <div class="row-btns">${d>0?`<button class="btn pri" data-act="repay" data-id="${cid}">${ic('inn',18)} ${t('Il a payé')}</button>`:''}<button class="btn" data-act="newCredit" data-id="${cid}">${ic('plus',18)} ${t('Nouveau crédit')}</button>${d>0&&c.phone?`<a class="btn wa" data-act="remind" data-id="${cid}" href="${esc(waLink(c.phone,reminderText(c)))}" target="_blank" rel="noopener">${ic('chat',18)} ${t('Rappel')}</a>`:''}</div>
+ <h2 class="sec">${t('Crédits')}</h2><div class="list">${crH}</div><h2 class="sec">${t('Remboursements')}</h2><div class="list">${rbH}</div>`)}
+function openClient(id){const c=id?client(id):{name:'',phone:''};modal(id?'Modifier le client':'Nouveau client',`<form data-form="client" data-id="${id||''}"><div class="field"><label for="cn">Nom</label><input id="cn" required maxlength="40" value="${esc(c.name)}"></div><div class="field"><label for="cp">Téléphone (facultatif)</label><input id="cp" inputmode="tel" placeholder="${phEx()}" value="${esc(c.phone?fmtPhone(c.phone):'')}"></div>${PH_HINT}<p class="err" id="cerr"></p><button class="btn pri wide">Enregistrer</button>${id?`<div class="row-btns"><button type="button" class="btn danger" data-act="delClient" data-id="${id}">Supprimer ce client</button></div>`:''}</form>`)}
 
 // ----- Caisse -----
 let K={};
@@ -348,7 +413,7 @@ function openProduct(id){const p=id?prod(id):{name:'',price:'',cost:'',stock:'',
  <button class="btn pri wide">Enregistrer</button>${id?`<div class="row-btns"><button type="button" class="btn danger" data-act="delProd" data-id="${id}">Supprimer ce produit</button></div>`:''}</form>`)}
 
 // ----- Équipe -----
-function openMember(){modal('Ajouter un vendeur',`<form data-form="member"><div class="field"><label for="mn">Prénom</label><input id="mn" required maxlength="30"></div><div class="field"><label for="mp">Numéro de téléphone</label><input id="mp" required inputmode="tel" placeholder="77 123 45 67"></div><p class="err" id="merr"></p><button class="btn pri wide">Ajouter</button></form>`)}
+function openMember(){modal('Ajouter un vendeur',`<form data-form="member"><div class="field"><label for="mn">Prénom</label><input id="mn" required maxlength="30"></div><div class="field"><label for="mp">Numéro de téléphone</label><input id="mp" required inputmode="tel" placeholder="${phEx()}"></div>${PH_HINT}<p class="err" id="merr"></p><button class="btn pri wide">Ajouter</button></form>`)}
 function showCode(u,why){modal('Code d’activation',`<p>${why}</p><p>Donnez ce code à <b>${esc(u.name)}</b> (${fmtPhone(u.phone)}). Il sert une seule fois : à la première connexion, la personne choisit son propre code secret.</p><p class="code">${u.act.replace(/(\d{3})(\d{3})/,'$1 $2')}</p><p class="note">Le code reste visible dans « Équipe » tant qu’il n’a pas été utilisé.</p><button class="btn pri wide" data-act="close">J’ai noté le code</button>`)}
 
 // ----- Mon code -----
@@ -386,7 +451,7 @@ function route(){let r=location.hash.slice(1);if(!ROUTES[r]||(OWNER_ONLY.include
 const isOwner=()=>me.role==='owner';
 
 function opInfo(o){
- if(o.type==='vente'){const n=sum(o.items,'qty');return{icon:'receipt',t:n?`${t('Vente')} · ${n}`:t('Vente'),s:`${t(PAY[o.pay])}${o.client?' · '+(client(o.client)?.name||''):''}`,a:o.amount,sign:1}}
+ if(o.type==='vente'){const n=sum(o.items,'qty');return{icon:'receipt',t:o.pay==='credit'&&!n?`${t('Crédit')} · ${client(o.client)?.name||''}`:n?`${t('Vente')} · ${n}`:t('Vente'),s:[t(PAY[o.pay]),o.client&&n?client(o.client)?.name||'':'',o.note||'',o.due?`${t('À rembourser le')} ${dDay(o.due)}`:''].filter(Boolean).join(' · '),a:o.amount,sign:1}}
  if(o.type==='depense')return{icon:'out',t:`${t('Dépense')} · ${t(o.cat)}`,s:[o.note,o.restock?`+${o.restock.qty} ${o.restock.name}`:'',t(PAY[o.pay])].filter(Boolean).join(' · '),a:o.amount,sign:-1};
  if(o.type==='remb')return{icon:'inn',t:`${t('Remboursement')} · ${client(o.client)?.name||''}`,s:t(PAY[o.pay]),a:o.amount,sign:1};
  if(o.type==='caisse')return{icon:'wallet',t:{retrait:'Retrait de caisse',apport:'Argent ajouté en caisse',comptage:'Comptage de caisse · écart'}[o.kind],s:o.note||'',a:Math.abs(o.delta),sign:o.delta<0?-1:1};
@@ -422,10 +487,11 @@ operations(){
  <div class="card feed">${html||'<p class="mute">Aucune opération.</p>'}</div>${isOwner()?'<p class="note sec">Seul le propriétaire peut annuler une opération, avec son code. L’opération reste visible, barrée.</p>':''}`;
 },
 credits(){
- const list=db.clients.map(c=>({...c,d:owed(c.id)})).sort((a,b)=>b.d-a.d);
- return `<div class="head"><div><h1>${t('Crédits clients')}</h1></div><button class="btn pri" data-act="newClient">${ic('plus')} ${t('Nouveau client')}</button></div>
- <div class="stats"><div class="stat dark">${ic('credit',28)}<span class="sl">${t('Total à recevoir')}</span><b>${fmt(totalOwed())}</b></div></div>
- <div class="card list sec">${list.map(c=>`<div class="item" style="flex-wrap:wrap"><div class="av">${esc(initial(c.name))}</div><div class="grow"><b>${esc(c.name)}</b><small class="mute">${c.phone?fmtPhone(c.phone):t('Pas de numéro')}${c.remindedAt?` · ${t('Dernier rappel')} ${when(c.remindedAt)}`:''}</small></div><span class="amt ${c.d>0?'m':'p'}">${c.d>0?fmt(c.d):t('Rien à payer')}</span>${c.d>0?`<button class="btn sm" data-act="repay" data-id="${c.id}">${ic('inn',18)} ${t('Il a payé')}</button>${c.phone?`<a class="btn sm wa" data-act="remind" data-id="${c.id}" href="${esc(waLink(c.phone,reminderText(c)))}" target="_blank" rel="noopener">${ic('chat',18)} ${t('Rappel')}</a>`:`<button class="btn sm" data-act="remindNo" data-id="${c.id}">${ic('chat',18)} ${t('Rappel')}</button>`}`:''}<button class="btn sm" data-act="editClient" data-id="${c.id}" aria-label="Modifier ${esc(c.name)}">${ic('edit',18)}</button></div>`).join('')||'<p class="mute">Aucun client. Une vente « À crédit » crée le client.</p>'}</div>`;
+ const list=db.clients.map(c=>({...c,d:owed(c.id),...clientDue(c.id)})).sort((a,b)=>(b.late-a.late)||(b.d-a.d));
+ const lateTot=sum(list,'lateAmt');
+ return `<div class="head"><div><h1>${t('Crédits clients')}</h1></div><div class="chips"><button class="btn pri" data-act="newCredit">${ic('plus')} ${t('Nouveau crédit')}</button><button class="btn" data-act="newClient">${ic('plus')} ${t('Nouveau client')}</button></div></div>
+ <div class="stats"><div class="stat dark">${ic('credit',28)}<span class="sl">${t('Total à recevoir')}</span><b>${fmt(totalOwed())}</b></div>${lateTot?`<div class="stat">${ic('alert',28)}<span class="sl">${t('Dont en retard')}</span><b style="color:var(--red,#b3261e)">${fmt(lateTot)}</b></div>`:''}</div>
+ <div class="card list sec">${list.map(c=>`<div class="item" style="flex-wrap:wrap"><div class="av">${esc(initial(c.name))}</div><button class="grow linkrow" data-act="clientCard" data-id="${c.id}" style="all:unset;flex:1;cursor:pointer;min-width:0"><b>${esc(c.name)}</b><small class="mute" style="display:block">${esc([c.phone?fmtPhone(c.phone):t('Pas de numéro'),c.d>0&&c.due?(c.late?`${t('En retard')} · ${t('prévu le')} ${dDay(c.due)}`:`${t('À rembourser le')} ${dDay(c.due)}`):'',c.remindedAt?`${t('Dernier rappel')} ${when(c.remindedAt)}`:''].filter(Boolean).join(' · '))}</small></button><span class="amt ${c.d>0?'m':'p'}">${c.d>0?fmt(c.d):t('Rien à payer')}</span>${c.late?`<span class="tag warn">${t('En retard')}</span>`:''}<button class="btn sm" data-act="clientCard" data-id="${c.id}">${t('Détail')}</button>${c.d>0?`<button class="btn sm" data-act="repay" data-id="${c.id}">${ic('inn',18)} ${t('Il a payé')}</button>${c.phone?`<a class="btn sm wa" data-act="remind" data-id="${c.id}" href="${esc(waLink(c.phone,reminderText(c)))}" target="_blank" rel="noopener">${ic('chat',18)} ${t('Rappel')}</a>`:`<button class="btn sm" data-act="remindNo" data-id="${c.id}">${ic('chat',18)} ${t('Rappel')}</button>`}`:''}<button class="btn sm" data-act="editClient" data-id="${c.id}" aria-label="Modifier ${esc(c.name)}">${ic('edit',18)}</button></div>`).join('')||`<p class="mute">${t('Aucun client. Appuyez sur « Nouveau crédit » pour noter le premier.')}</p>`}</div>`;
 },
 produits(){
  const o=isOwner();
@@ -505,7 +571,7 @@ function render(){
 
 // ---------- Actions ----------
 const ACT={
- demo:async()=>{await createShop({shop:'Boutique exemple',name:'Propriétaire',phone:'770000001',pin:'135790'},true)},
+ demo:async()=>{await createShop({shop:'Boutique exemple',name:'Propriétaire',phone:'221770000001',pin:'135790'},true)},
  obBack:()=>{ob.step=1;render()},
  backPin:()=>{auth={step:'pin',uid:auth.uid};render()},
  notme:()=>{ls.del(PKEY);auth={step:'phone'};render()},
@@ -521,6 +587,8 @@ const ACT={
  opf:a=>{opFilter=a.dataset.v;render()},
  per:a=>{period=a.dataset.v;render()},
  repay:a=>openRepay(a.dataset.id),
+ newCredit:a=>canWork()?openCredit(a.dataset.id):subBlocked(),creditOk:()=>creditOk(),clientCard:a=>openClientCard(a.dataset.id),
+ sendRc:(a,e)=>{const v=$('#rph').value.trim();if(v&&!normPhone(v)){e.preventDefault();$('#rperr').textContent=phErr();return}a.href=waLink(rcPhone(),RC);const c=RO&&RO.client&&client(RO.client);if(c&&!c.phone&&rcPhone()){c.phone=rcPhone();save()}},
  newClient:()=>openClient(),editClient:a=>openClient(a.dataset.id),
  delClient:a=>{const c=client(a.dataset.id);if(owed(c.id)>0){$('#cerr').textContent=`Impossible : ${c.name} doit encore ${fmt(owed(c.id))}.`;return}db.clients=db.clients.filter(x=>x.id!==c.id);save();closeModal();render();toast('Client supprimé.')},
  caisse:a=>openCaisse(a.dataset.v),
@@ -549,16 +617,16 @@ const ACT={
 };
 
 const FORMS={
- ob1:()=>{const shop=$('#o-shop').value.trim(),name=$('#o-name').value.trim(),phone=normPhone($('#o-phone').value);Object.assign(ob,{shop,name,phone:phone||'',err:''});if(!phone){ob.err='Numéro incorrect. Exemple : 77 123 45 67.';render();return}ob.step=2;render()},
+ ob1:()=>{ob.cc=$('#o-cc').value;const shop=$('#o-shop').value.trim(),name=$('#o-name').value.trim(),phone=normPhone($('#o-phone').value,ob.cc);Object.assign(ob,{shop,name,phone:phone||'',err:''});if(!phone){ob.err=phErr();render();return}ob.step=2;render()},
  rec:async()=>{const u=user(auth.uid),v=$('#l-rec').value.replace(/\D/g,'');if((u.lockUntil||0)>Date.now()){auth.err=lockMsg(u);render();return}if(v.length!==10||await hashPin(v,u.recSalt)!==u.rec){auth.err=fail(u);render();return}u.fails=0;save();auth={step:'new1',uid:u.id,recover:true};render()},
- phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err='Numéro incorrect. Exemple : 77 123 45 67.';render();return}const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
- client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent='Numéro incorrect.';return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):''});save();closeModal();render();toast('Client enregistré.')},
+ phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err=phErr();render();return}const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
+ client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent=phErr();return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):''});save();closeModal();render();toast('Client enregistré.')},
  caisse:()=>{const k=K.kind,v=num($('#ka').value),note=$('#kn').value.trim(),c=cash();let delta;
   if(k==='comptage'){if($('#ka').value.trim()===''){$('#kerr').textContent='Tapez l’argent compté.';return}delta=v-c;if(!delta){closeModal();toast('La caisse est juste.');return}}
   else{if(!v){$('#kerr').textContent='Tapez le montant.';return}if(k==='retrait'&&v>c){$('#kerr').textContent=`Il n’y a que ${fmt(c)} en caisse.`;return}delta=k==='retrait'?-v:v}
   log('caisse',{kind:k,delta,note,pay:'especes'});save();closeModal();render();toast(k==='comptage'?`Écart enregistré : ${delta>0?'+':'−'} ${fmt(Math.abs(delta))}`:'Caisse mise à jour.')},
  restore:()=>{let d;try{d=JSON.parse($('#rb').value)}catch(e){}if(!d||!d.shop||!Array.isArray(d.users)||!Array.isArray(d.ops)||!d.users.some(u=>u.role==='owner')){$('#rerr2').textContent='Ce texte n’est pas une sauvegarde Sama Boutique.';return}
-  const go=()=>{d.products||=[];d.clients||=[];db=d;save();ls.del(PKEY);me=null;ss.del(SKEY);auth={step:null};closeModal();history.replaceState(null,'','#vente');render();toast(`Boutique « ${d.shop.name} » restaurée.`)};me?confirmPin('Remplacer toutes les données de ce téléphone par la sauvegarde ?',go):go()},
+  const go=()=>{d.products||=[];d.clients||=[];migratePhones(d);db=d;save();ls.del(PKEY);me=null;ss.del(SKEY);auth={step:null};closeModal();history.replaceState(null,'','#vente');render();toast(`Boutique « ${d.shop.name} » restaurée.`)};me?confirmPin('Remplacer toutes les données de ce téléphone par la sauvegarde ?',go):go()},
  product:f=>{const id=f.dataset.id,name=$('#pn').value.trim(),price=num($('#pp').value),cost=num($('#pc').value),stock=num($('#ps').value),alert=num($('#pa').value);
   if(!price){$('#perr').textContent='Tapez le prix de vente.';return}
   if(db.products.some(p=>p.id!==id&&p.name.toLowerCase()===name.toLowerCase())){$('#perr').textContent='Un produit porte déjà ce nom.';return}
@@ -566,7 +634,7 @@ const FORMS={
   else{db.products.push({id:uid(),name,price,cost,stock,alert});log('info',{text:`Produit ajouté : ${name} (${stock})`})}
   save();closeModal();render();toast('Produit enregistré.')},
  member:()=>{const st=subState().st,pl=PLANS[sub().plan];if(st!=='essai'&&sellersCount()>=pl.sellers){$('#merr').textContent=`Votre formule « ${pl.label} » permet ${pl.sellers} vendeur(s). Choisissez une formule plus grande dans « Mon abonnement ».`;return}
-  const n=$('#mn').value.trim(),ph=normPhone($('#mp').value);if(!ph){$('#merr').textContent='Numéro incorrect. Exemple : 77 123 45 67.';return}if(db.users.some(u=>u.phone===ph)){$('#merr').textContent='Ce numéro est déjà dans l’équipe.';return}
+  const n=$('#mn').value.trim(),ph=normPhone($('#mp').value);if(!ph){$('#merr').textContent=phErr();return}if(db.users.some(u=>u.phone===ph)){$('#merr').textContent='Ce numéro est déjà dans l’équipe.';return}
   const u={id:uid(),name:n,phone:ph,role:'seller',active:true,pin:null,salt:null,act:newCode()};db.users.push(u);log('info',{text:`${n} ajouté à l’équipe`});save();render();showCode(u,'Vendeur ajouté.')},
  cash:()=>{db.shop.cashStart=num($('#cs').value);save();closeModal();render();toast('Fonds de caisse enregistré.')}
 };
@@ -574,16 +642,18 @@ const FORMS={
 document.addEventListener('click',e=>{
  const k=e.target.closest('[data-k]');if(k){pinKey(k.dataset.k);return}
  const c=e.target.closest('[data-chip]');if(c){const g=c.dataset.chip,v=c.dataset.v;c.parentNode.querySelectorAll('.chip').forEach(b=>{b.classList.toggle('on',b===c);b.setAttribute('aria-pressed',b===c)});
-  if(g==='spay'){S.pay=v;drawClientPick()}if(g==='ecat'){E.cat=v;drawRestock()}if(g==='epay')E.pay=v;if(g==='rpay')R.pay=v;return}
+  if(g==='spay'){S.pay=v;drawClientPick()}if(g==='ecat'){E.cat=v;drawRestock()}if(g==='epay')E.pay=v;if(g==='rpay')R.pay=v;if(g==='cpay')CR.pay=v;return}
  const a=e.target.closest('[data-act]');if(a&&ACT[a.dataset.act]){if(a.dataset.act!=='ovclose'&&a.tagName!=='A')e.preventDefault();ACT[a.dataset.act](a,e)}
 });
 document.addEventListener('submit',e=>{const f=e.target.closest('[data-form]');if(f){e.preventDefault();FORMS[f.dataset.form]?.(f)}});
 document.addEventListener('input',e=>{
  if(e.target.id==='sq')drawGrid();
+ if(e.target.id==='cca'||e.target.id==='ccv')creditRest();
+ if(e.target.id==='sav'||e.target.id==='sx'){const r=$('#srest');if(r)r.textContent=fmt(Math.max(0,saleTotal()-num($('#sav')?.value)))}
  if(e.target.id==='sx')$('#stot').textContent=fmt(saleTotal());
  if(e.target.id==='pq'){const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#plist .item').forEach(r=>r.hidden=!!q&&!r.dataset.name.includes(q))}
 });
-document.addEventListener('change',e=>{if(e.target.id==='scs')$('#scn').hidden=e.target.value!=='new'});
+document.addEventListener('change',e=>{if(e.target.id==='scs')$('#scn').hidden=e.target.value!=='new';if(e.target.id==='ccs')$('#ccn').hidden=e.target.value!=='new';if(e.target.id==='ccd'){$('#ccr').min=e.target.value||today()}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&$('#modal').innerHTML){closeModal();return}
  if(!curPin()||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
@@ -594,5 +664,5 @@ setInterval(()=>{if(me&&Date.now()-idle>15*60e3){logout();toast('Verrouillé apr
 addEventListener('hashchange',()=>{if(me){closeModal();render()}});
 
 render();
-try{if('serviceWorker' in navigator&&window.top===window&&location.protocol==='https:')navigator.serviceWorker.register('sw.js')}catch(e){}
+try{if('serviceWorker' in navigator&&window.top===window&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js')}catch(e){}
 }
