@@ -2,6 +2,7 @@
 {
 // ---------- Outils ----------
 const I={
+ vol:'M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14',
  store:'M3 9l1.5-5h15L21 9M4 9v11h16V9M3 9h18M9 20v-6h6v6',
  history:'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
  users:'M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 20v-1a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
@@ -92,7 +93,7 @@ let db=null;try{db=JSON.parse(ls.get(KEY))}catch(e){db=null}
 function migratePhones(d){if(!d||!d.shop)return false;const before=JSON.stringify([d.shop.cc,d.users,d.clients]);d.shop.cc||='221';(d.users||[]).forEach(u=>{u.phone=fullPhone(u.phone)});(d.clients||[]).forEach(c=>{if(c.phone)c.phone=fullPhone(c.phone)});return before!==JSON.stringify([d.shop.cc,d.users,d.clients])}
 if(migratePhones(db))try{ls.set(KEY,JSON.stringify(db))}catch(e){}{const ph=ls.get(PKEY);if(ph&&/^[37]\d{8}$/.test(ph))ls.set(PKEY,'221'+ph)}
 lang=ls.get(LKEY)==='wo'?'wo':'fr';
-const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['fr','Français'],['wo','Wolof']].map(([k,l])=>`<button type="button" class="chip${lang===k?' on':''}" data-act="lang" data-v="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}</div>`;
+const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['fr','Français'],['wo','Wolof']].map(([k,l])=>`<button type="button" class="chip${lang===k?' on':''}" data-act="lang" data-v="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}<button type="button" class="chip voice${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}">${ic('vol',18)} ${voiceOn?t('Voix : oui'):t('Voix : non')}</button></div>`;
 const save=()=>ls.set(KEY,JSON.stringify(db));
 let me=null;
 
@@ -276,7 +277,7 @@ function mountLogin(){
 // ---------- Fenêtres ----------
 function modal(title,body){$('#modal').innerHTML=`<div class="ov" data-act="ovclose"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Fermer">${ic('x')}</button></header>${body}</div></div>`}
 function closeModal(){$('#modal').innerHTML='';if(me)pinCb=null}
-let tt;function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2800)}
+let tt;function toast(t){const el=$('#toast');el.textContent=t;setTimeout(()=>say(t),350);el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),2800)}
 const chips=(id,opts,cur)=>`<div class="chips" id="${id}">${Object.entries(opts).map(([k,l])=>`<button type="button" class="chip${k===cur?' on':''}" data-chip="${id}" data-v="${esc(k)}" aria-pressed="${k===cur}">${esc(l)}</button>`).join('')}</div>`;
 function confirmPin(text,action){
  modal('Confirmer avec votre code',`<p>${esc(text)}</p>${pinHTML()}`);
@@ -543,7 +544,7 @@ compte(){
 },
 plus(){
  const L=[['produits','box','Mes produits'],...(isOwner()?[['bilan','chart','Mon bilan'],['equipe','users','Équipe'],['abonnement','card','Mon abonnement']]:[]),['compte','shield','Mon compte']];
- return `<h1>${t('Plus')}</h1>${langSw()}<div class="card list sec">${L.map(([r,i,l])=>`<a class="item" href="#${r}" style="color:inherit;text-decoration:none"><div class="ico">${ic(i)}</div><div class="grow"><b>${t(l)}</b></div></a>`).join('')}<button class="item" data-act="logout" style="width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left"><div class="ico m">${ic('logout')}</div><div class="grow"><b>${t('Se déconnecter')}</b></div></button></div>`;
+ return `<h1>${t('Plus')}</h1>${langSw()}${voiceOn?`<p class="note">${esc(voiceInfo())}</p>`:''}<div class="card list sec">${L.map(([r,i,l])=>`<a class="item" href="#${r}" style="color:inherit;text-decoration:none"><div class="ico">${ic(i)}</div><div class="grow"><b>${t(l)}</b></div></a>`).join('')}<button class="item" data-act="logout" style="width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left"><div class="ico m">${ic('logout')}</div><div class="grow"><b>${t('Se déconnecter')}</b></div></button></div>`;
 }};
 
 function shell(r){
@@ -554,7 +555,7 @@ function shell(r){
  <div class="navh">${t('Au quotidien')}</div><nav class="nav">${nav('vente','store')}${nav('operations','history')}${nav('credits','credit')}${nav('produits','box')}</nav>
  ${isOwner()?`<div class="navh">${t('Gestion')}</div><nav class="nav">${nav('bilan','chart')}${nav('equipe','users')}${nav('abonnement','card')}</nav>`:''}
  <nav class="nav out">${nav('compte','shield')}<button data-act="logout">${ic('logout')} ${t('Se déconnecter')}</button></nav></aside>
- <div><header class="top"><div class="crumb">${esc(db.shop.name)} › <b>${t(ROUTES[r])}</b></div><button class="btn sm" data-act="switchU" aria-label="${t('Changer de vendeur')}">${ic('users',18)} ${t('Changer')}</button><a class="who" href="#compte"><div class="av">${esc(initial(me.name))}</div><span><b>${esc(me.name)}</b><small>${t(ROLE[me.role])}</small></span></a></header><main id="main"></main></div>
+ <div><header class="top"><div class="crumb">${esc(db.shop.name)} › <b>${t(ROUTES[r])}</b></div><button class="btn sm voicebtn${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}" aria-label="${voiceOn?t('Voix : oui'):t('Voix : non')}">${ic('vol',18)}</button><button class="btn sm" data-act="switchU" aria-label="${t('Changer de vendeur')}">${ic('users',18)} ${t('Changer')}</button><a class="who" href="#compte"><div class="av">${esc(initial(me.name))}</div><span><b>${esc(me.name)}</b><small>${t(ROLE[me.role])}</small></span></a></header><main id="main"></main></div>
  <nav class="bnav" aria-label="Navigation">${bn('vente','store','Vente')}${bn('operations','history','Opérations')}${bn('credits','credit','Crédits')}${bn('produits','box','Produits')}${bn('plus','more','Plus')}</nav></div>`;
 }
 
@@ -566,8 +567,48 @@ function render(){
  if(!me.active||!user(me.id)){logout();return}
  const r=route();
  app.innerHTML=shell(r);$('#main').innerHTML=VIEWS[r]();
- if(r!==lastRoute){lastRoute=r;window.scrollTo(0,0)}
+ if(r!==lastRoute){lastRoute=r;window.scrollTo(0,0);say(ROUTES[r])}
 }
+
+// ---------- Lecture à voix haute (Web Speech API du téléphone) ----------
+// Français : voix du téléphone (fonctionne sans internet si la voix française est installée).
+// Wolof : voix wolof du téléphone si elle existe, sinon enregistrement humain (audio/wo/), sinon le texte français.
+// Les chiffres du code secret ne sont JAMAIS lus.
+var voiceOn=(()=>{try{return localStorage.getItem('samaBoutique.voice')==='1'}catch(e){return false}})();
+const synth=typeof speechSynthesis!=='undefined'?speechSynthesis:null;
+let voices=[];const loadVoices=()=>{try{voices=synth?synth.getVoices():[]}catch(e){voices=[]}};
+if(synth){loadVoices();try{synth.addEventListener('voiceschanged',loadVoices)}catch(e){}}
+const pickVoice=l=>voices.find(v=>(v.lang||'').toLowerCase().replace('_','-').startsWith(l));
+const WO_REV=Object.fromEntries(Object.entries(WO).map(([f,w])=>[w,f]));
+let WO_CLIPS={};fetch('audio/wo/index.json').then(r=>r.ok?r.json():{}).then(j=>{WO_CLIPS=j||{}}).catch(()=>{});
+const sayClean=x=>String(x||'').replace(/\s+/g,' ').replace(/(\d) (?=\d{3}(\D|$))/g,'$1').replace(/(\d) ?F\b/g,'$1 francs').replace(/[·›|]/g,', ').replace(/[«»…]/g,'').trim();
+let curAudio=null;
+function speakNow(txt,v,l){try{synth.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang=v?v.lang:l;if(v)u.voice=v;u.rate=.95;synth.speak(u)}catch(e){}}
+function say(x,force){if((!voiceOn&&!force)||!x)return;const raw=String(x).replace(/\s+/g,' ').trim();if(!raw)return;
+ try{curAudio&&curAudio.pause()}catch(e){}
+ const fr=WO_REV[raw]||raw,wo=WO[fr];
+ if(lang==='wo'){const clip=WO_CLIPS[fr];if(clip){curAudio=new Audio('audio/wo/'+clip);curAudio.play().catch(()=>{});return}
+  const vw=pickVoice('wo');if(vw&&wo&&synth){speakNow(sayClean(wo),vw,'wo');return}}
+ if(synth)speakNow(sayClean(lang==='wo'?fr:raw),pickVoice('fr-fr')||pickVoice('fr'),'fr-FR')}
+const voiceInfo=()=>{loadVoices();const f=!!pickVoice('fr'),w=!!pickVoice('wo'),c=Object.keys(WO_CLIPS).length;
+ return !synth?'Ce téléphone ne permet pas la lecture à voix haute.':`Voix française : ${f?'disponible':'non installée (Paramètres › Synthèse vocale)'}. Wolof : ${w?'voix du téléphone':c?c+' phrases enregistrées':'pas de voix wolof sur ce téléphone, lecture en français'}.`};
+function labelOf(el){if(!el)return'';if(el.classList&&el.classList.contains('pbtn')){const b=el.querySelector('b'),m=el.querySelector('small');return (b?b.textContent:'')+(m?', '+m.textContent.split('·')[0]:'')}if(el.matches('input,select,textarea')){const l=el.id&&document.querySelector(`label[for="${el.id}"]`);return(l?l.textContent:'')+(el.tagName==='SELECT'&&el.selectedOptions[0]?' : '+el.selectedOptions[0].textContent:'')}
+ return el.getAttribute('aria-label')||el.textContent}
+// Appui long (0,6 s) : écouter sans déclencher l'action. Appui simple : l'action se fait et le bouton est lu.
+let lpT=null,lpDone=false;const TAP='button,a,[data-act],[data-chip],.pbtn,select';
+document.addEventListener('pointerdown',e=>{lpDone=false;if(!voiceOn)return;const el=e.target.closest(TAP);if(!el||el.closest('.keys'))return;clearTimeout(lpT);lpT=setTimeout(()=>{lpDone=true;say(labelOf(el))},600)},true);
+['pointerup','pointercancel','pointerleave'].forEach(n=>document.addEventListener(n,()=>clearTimeout(lpT),true));
+document.addEventListener('contextmenu',e=>{if(voiceOn&&e.target.closest(TAP))e.preventDefault()},true);
+document.addEventListener('click',e=>{if(lpDone){lpDone=false;e.preventDefault();e.stopPropagation();return}
+ if(!voiceOn)return;const el=e.target.closest(TAP);if(!el)return;
+ if(el.closest('.keys')){const k=el.dataset.k;if(k==='c'||k==='b')say(labelOf(el));return}
+ if(el.dataset.act==='voice'||el.dataset.act==='lang')return;say(labelOf(el))},true);
+document.addEventListener('focusin',e=>{if(voiceOn&&e.target.matches('input,select,textarea'))setTimeout(()=>say(labelOf(e.target)),50)});
+document.addEventListener('change',e=>{if(voiceOn&&e.target.tagName==='SELECT')say(e.target.selectedOptions[0]?.textContent)});
+// Messages d'erreur et titres de fenêtres lus automatiquement.
+new MutationObserver(ms=>{if(!voiceOn)return;for(const m of ms){const el=m.target.nodeType===1?m.target:m.target.parentElement;if(!el)continue;
+ if(el.matches&&el.matches('.err,.perr')&&el.textContent.trim())say(el.textContent);
+ if(el.id==='modal'&&m.addedNodes.length){const h=el.querySelector('header h2');if(h)say(h.textContent)}}}).observe(document.body,{childList:true,subtree:true,characterData:true});
 
 // ---------- Actions ----------
 const ACT={
@@ -598,7 +639,8 @@ const ACT={
  pickPlan:a=>{SB.plan=a.dataset.v;render()},pickMonths:a=>{SB.months=+a.dataset.v;render()},
  pay:a=>payNow(a.dataset.p),
  paySim:a=>{recordPayment(SB.plan||fitPlan(),SB.months,a.dataset.p,'SIMUL');closeModal();render();toast('Paiement enregistré. Merci !')},
- lang:a=>{lang=a.dataset.v;ls.set(LKEY,lang);render()},
+ lang:a=>{lang=a.dataset.v;ls.set(LKEY,lang);render();if(voiceOn)say(lang==='wo'?'Wolof':'Français')},
+ voice:()=>{voiceOn=!voiceOn;ls.set('samaBoutique.voice',voiceOn?'1':'0');render();if(voiceOn){say(t('La voix est activée. Appuyez longtemps sur un bouton pour l’écouter sans le toucher.'),true)}else try{synth&&synth.cancel()}catch(e){}},
  showExtra:()=>{$('#sxw').hidden=false;$('#sxb').hidden=true;$('#sx').focus()},
  rcpt:a=>showReceipt(db.ops.find(x=>x.id===a.dataset.id)),
  copyRc:async()=>{try{await navigator.clipboard.writeText(RC);toast(t('Texte copié.'))}catch(e){toast('—')}},
