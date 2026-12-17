@@ -55,6 +55,9 @@ const initial=s=>(String(s||'?').trim()[0]||'?').toUpperCase();
 const PAY={especes:'Espèces',wave:'Wave',om:'Orange Money',credit:'À crédit'};
 // Wolof : traduction à faire relire par un locuteur natif (orthographe CLAD).
 const WO={
+ // Ajouts (traductions proposées, à faire relire par une personne de langue maternelle wolof)
+ 'Voix : oui':'Baat : waaw','Voix : non':'Baat : déedéet','À rembourser le':'Bisu fey bi','Pour':'Ngir','Numéro WhatsApp du client':'Nimero WhatsApp bu kiliyaan bi','Sans numéro, WhatsApp s’ouvre et vous choisissez le contact.':'Su amul nimero, WhatsApp dina ubbiku te yaay tànn ki ngay yónnee.','Date du remboursement':'Bisu fey bi','Nouveau crédit':'Bor bu bees','Client':'Kiliyaan','Montant du crédit':'Xaalisu bor bi','Pour quoi ? (facultatif)':'Ngir lan ? (bu la neexee)','Date du crédit':'Bisu bor bi','Avance payée (facultatif)':'Avaas (bu la neexee)','Avance payée avec':'Avaas bi, fey ak','Enregistrer le crédit':'Denc bor bi','Crédit enregistré':'Bor bi denc nañu ko','à recevoir':'ñu war koo fey','Payé':'Fey na','Reste':'Des na','en retard':'yàggal na','Remboursé':'Fey nañu','Aucun crédit.':'Amul bor.','Aucun remboursement.':'Amul fey.','Crédit':'Bor','Dont en retard':'Ci lañu yàggal','En retard':'Yàggal na','prévu le':'waroon na fey','Détail':'Leeral','Aucun client. Appuyez sur « Nouveau crédit » pour noter le premier.':'Amul kiliyaan. Bësal « Bor bu bees » ngir bind bu njëkk bi.','La voix est activée. Appuyez longtemps sur un bouton pour l’écouter sans le toucher.':'Baat bi ubbi na. Bësal ab butoŋ diir ngir déglu ko te doo ko def.','Pays de la boutique':'Réewu bitig bi','Changer de pays':'Soppi réew','Confidentialité':'Sutura',
+
 'Espace de vente':'Fi ñuy jaaye','Opérations':'Li xew','Crédits clients':'Bor yi','Mes produits':'Sama marsandiis','Mon bilan':'Sama bilaa','Équipe':'Ekip bi','Mon compte':'Sama kont','Plus':'Yeneen',
 'Vente':'Jaay','Crédits':'Bor','Produits':'Marsandiis','Au quotidien':'Bés bu nekk','Gestion':'Saytu','Se déconnecter':'Génn','Changer':'Soppi','Changer de vendeur':'Soppi jaaykat',
 'Propriétaire':'Boroom bitig','Vendeur':'Jaaykat','J’ai vendu':'Jaay naa','J’ai dépensé':'Génne naa xaalis','Espèces en caisse':'Xaalis bi ci kees bi','Ventes du jour':'Jaay yu tey',
@@ -536,6 +539,7 @@ abonnement(){
 compte(){
  return `<div class="head"><div><h1>Mon compte</h1><div class="mute">${esc(me.name)} · ${ROLE[me.role]} · ${fmtPhone(me.phone)}</div></div></div>
  <div class="card list"><div class="item" style="flex-wrap:wrap"><div class="ico">${ic('chat')}</div><div class="grow"><b>${t('Langue')}</b></div>${langSw()}</div><div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>${t('Mon code secret')}</b><small class="mute">6 chiffres. Ne le donnez à personne.</small></div><button class="btn sm" data-act="chgPin">Changer</button></div>
+ ${isOwner()?`<div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>${t('Pays de la boutique')}</b><small class="mute">${esc((COUNTRIES.find(c=>c[0]===CC())||['',''])[1])} (+${CC()}) · numéros tapés sans « + »</small></div><button class="btn sm" data-act="country">${t('Changer de pays')}</button></div>`:''}
  ${isOwner()?`<div class="item"><div class="ico">${ic('wallet')}</div><div class="grow"><b>Fonds de caisse au départ</b><small class="mute">Argent déjà dans la caisse avant la première vente : ${fmt(db.shop.cashStart)}</small></div><button class="btn sm" data-act="cashStart">Modifier</button></div>
  <div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Copie toutes les données (texte) pour les garder ailleurs.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>
  <div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>Code de secours</b><small class="mute">10 chiffres sur papier, si vous oubliez votre code secret.</small></div><button class="btn sm" data-act="newRec">Nouveau</button></div>`:''}
@@ -544,7 +548,7 @@ compte(){
 },
 plus(){
  const L=[['produits','box','Mes produits'],...(isOwner()?[['bilan','chart','Mon bilan'],['equipe','users','Équipe'],['abonnement','card','Mon abonnement']]:[]),['compte','shield','Mon compte']];
- return `<h1>${t('Plus')}</h1>${langSw()}${voiceOn?`<p class="note">${esc(voiceInfo())}</p>`:''}<div class="card list sec">${L.map(([r,i,l])=>`<a class="item" href="#${r}" style="color:inherit;text-decoration:none"><div class="ico">${ic(i)}</div><div class="grow"><b>${t(l)}</b></div></a>`).join('')}<button class="item" data-act="logout" style="width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left"><div class="ico m">${ic('logout')}</div><div class="grow"><b>${t('Se déconnecter')}</b></div></button></div>`;
+ return `<h1>${t('Plus')}</h1>${langSw()}${voiceOn?`<p class="note">${esc(voiceInfo())}</p>`:''}<div class="card list sec">${L.map(([r,i,l])=>`<a class="item" href="#${r}" style="color:inherit;text-decoration:none"><div class="ico">${ic(i)}</div><div class="grow"><b>${t(l)}</b></div></a>`).join('')}<button class="item" data-act="privacy" style="width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left"><div class="ico">${ic('shield')}</div><div class="grow"><b>${t('Confidentialité')}</b></div></button><button class="item" data-act="logout" style="width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left"><div class="ico m">${ic('logout')}</div><div class="grow"><b>${t('Se déconnecter')}</b></div></button></div>`;
 }};
 
 function shell(r){
@@ -634,6 +638,14 @@ const ACT={
  delClient:a=>{const c=client(a.dataset.id);if(owed(c.id)>0){$('#cerr').textContent=`Impossible : ${c.name} doit encore ${fmt(owed(c.id))}.`;return}db.clients=db.clients.filter(x=>x.id!==c.id);save();closeModal();render();toast('Client supprimé.')},
  caisse:a=>openCaisse(a.dataset.v),
  restore:()=>modal('Restaurer une sauvegarde',`<form data-form="restore"><p class="mute">Collez ici le texte copié avec « Sauvegarde › Copier ».</p><div class="field"><label for="rb">Sauvegarde</label><textarea id="rb" rows="6" required></textarea></div><p class="err" id="rerr2"></p><button class="btn pri wide">Restaurer</button></form>`),
+ country:()=>modal(t('Pays de la boutique'),`<form data-form="country"><div class="field"><label for="ccy">${t('Pays de la boutique')}</label><select id="ccy">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===CC()?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div><p class="note">Les numéros déjà enregistrés ne changent pas. Le pays sert pour les nouveaux numéros tapés sans « + ».</p><button class="btn pri wide">${t('Enregistrer')}</button></form>`),
+ privacy:()=>modal(t('Confidentialité'),`<div class="note" style="line-height:1.5">
+ <p><b>Où sont vos données ?</b> Sur ce téléphone seulement : boutique, ventes, dépenses, crédits, clients et numéros. Elles ne sont envoyées à aucun serveur de Sama Boutique.</p>
+ <p><b>Ce qui sort du téléphone :</b> le texte d’un reçu ou d’un rappel, seulement quand vous appuyez sur « WhatsApp » (il passe alors par WhatsApp) ; et le chargement de la police d’écriture depuis Google Fonts, qui voit l’adresse internet du téléphone.</p>
+ <p><b>Codes secrets :</b> jamais enregistrés en clair (empreinte PBKDF2-SHA-256) et jamais lus à voix haute.</p>
+ <p><b>Vos droits :</b> au Sénégal, la loi n° 2008-12 du 25 janvier 2008 protège les données personnelles ; la CDP (Commission de protection des données personnelles) la fait respecter. Pour tout effacer : « Mon compte » › « Effacer toutes les données de ce téléphone ».</p>
+ <p><b>Clients :</b> notez seulement le nom et le numéro dont vous avez besoin, avec leur accord.</p>
+ <p class="mute">Cette page changera quand la sauvegarde en ligne sera activée.</p></div><button class="btn pri wide" data-act="close">${t('Fermer')}</button>`),
  newRec:()=>confirmPin('Créer un nouveau code de secours ? L’ancien ne marchera plus.',async()=>{const c=await setRecovery(me);save();showRecovery(c)}),
  switchU:logout,
  pickPlan:a=>{SB.plan=a.dataset.v;render()},pickMonths:a=>{SB.months=+a.dataset.v;render()},
@@ -663,6 +675,7 @@ const FORMS={
  rec:async()=>{const u=user(auth.uid),v=$('#l-rec').value.replace(/\D/g,'');if((u.lockUntil||0)>Date.now()){auth.err=lockMsg(u);render();return}if(v.length!==10||await hashPin(v,u.recSalt)!==u.rec){auth.err=fail(u);render();return}u.fails=0;save();auth={step:'new1',uid:u.id,recover:true};render()},
  phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err=phErr();render();return}const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
  client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent=phErr();return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):''});save();closeModal();render();toast('Client enregistré.')},
+ country:()=>{db.shop.cc=$('#ccy').value;log('info',{text:`Pays de la boutique : ${(COUNTRIES.find(c=>c[0]===db.shop.cc)||['',''])[1]}`});save();closeModal();render();toast('Pays enregistré.')},
  caisse:()=>{const k=K.kind,v=num($('#ka').value),note=$('#kn').value.trim(),c=cash();let delta;
   if(k==='comptage'){if($('#ka').value.trim()===''){$('#kerr').textContent='Tapez l’argent compté.';return}delta=v-c;if(!delta){closeModal();toast('La caisse est juste.');return}}
   else{if(!v){$('#kerr').textContent='Tapez le montant.';return}if(k==='retrait'&&v>c){$('#kerr').textContent=`Il n’y a que ${fmt(c)} en caisse.`;return}delta=k==='retrait'?-v:v}
