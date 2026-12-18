@@ -1,0 +1,10 @@
+# Alerte et propose une mise à jour quand une dépendance ou un outil de fabrication a une faille connue.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /android-build
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

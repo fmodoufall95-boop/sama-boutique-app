@@ -18,7 +18,8 @@
  if(has('Preferences')){
   var ST=window.Storage&&Storage.prototype,set0=ST.setItem,del0=ST.removeItem;
   var mine=function(s,k){return s===window.localStorage&&KEYS.indexOf(k)>=0};
-  ST.setItem=function(k,v){set0.apply(this,arguments);if(mine(this,k))call('Preferences','set',{key:k,value:String(v)}).catch(function(){})};
+  // Copie native d'abord : si le stockage web est plein, la donnée reste gardée par le téléphone.
+  ST.setItem=function(k,v){if(mine(this,k))call('Preferences','set',{key:k,value:String(v)}).catch(function(){});return set0.apply(this,arguments)};
   ST.removeItem=function(k){del0.apply(this,arguments);if(mine(this,k))call('Preferences','remove',{key:k}).catch(function(){})};
   var hasData=false;try{hasData=!!localStorage.getItem(KEYS[0])}catch(e){}
   if(hasData){ // première ouverture avec ce fichier : recopier ce qui existe déjà

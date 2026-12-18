@@ -1,5 +1,13 @@
 {
   "appId": "sn.samaboutique.app",
   "appName": "Sama Boutique",
-  "webDir": "www"
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "webContentsDebuggingEnabled": false
+  }
 }

@@ -32,7 +32,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const nf=new Intl.NumberFormat('fr-FR');
 const fmt=n=>nf.format(Math.round(n||0))+' F';
 const num=s=>{const n=parseInt(String(s||'').replace(/\D/g,''),10);return isNaN(n)?0:n};
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const uid=()=>Date.now().toString(36)+Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join('');
 const sum=(a,f)=>a.reduce((s,x)=>s+(typeof f==='function'?f(x):x[f]||0),0);
 const pad=n=>String(n).padStart(2,'0');
 const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
@@ -215,16 +215,50 @@ const day=t=>new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'long',
 // ---------- Stockage ----------
 const KEY='samaBoutique.v1',PKEY='samaBoutique.phone',SKEY='samaBoutique.session',LKEY='samaBoutique.lang';
 const mem={};
-const ls={get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]??null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}},del(k){try{localStorage.removeItem(k)}catch(e){delete mem[k]}}};
+// Deuxième copie dans IndexedDB : bien plus de place que localStorage (≈ 5 Mo), et secours si localStorage est vidé ou abîmé.
+const IDB={open(){return this.p||(this.p=new Promise(ok=>{try{const r=indexedDB.open('samaBoutique',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null)}catch(e){ok(null)}}))},
+ async run(mode,f){const d=await this.open();if(!d)return null;return new Promise(ok=>{try{const tx=d.transaction('kv',mode),q=f(tx.objectStore('kv'));tx.oncomplete=()=>ok(q&&'result' in q?q.result??null:true);tx.onerror=tx.onabort=()=>ok(null)}catch(e){ok(null)}})},
+ get(k){return this.run('readonly',o=>o.get(k))},set(k,v){return this.run('readwrite',o=>o.put(v,k))},del(k){return this.run('readwrite',o=>o.delete(k))}};
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return mem[k]??null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}},del(k){try{localStorage.removeItem(k)}catch(e){delete mem[k]}if(k===KEY)IDB.del(k)}};
 const ss={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}},del(k){try{sessionStorage.removeItem(k)}catch(e){}}};
-let db=null;try{db=JSON.parse(ls.get(KEY))}catch(e){db=null}
+let db=null;{const raw=ls.get(KEY);try{db=JSON.parse(raw)}catch(e){db=null;
+ // Données abîmées : on garde une copie au lieu de les écraser ; la copie IndexedDB prendra le relais si elle est saine.
+ if(raw){const k='samaBoutique.corrupt.'+Date.now();try{localStorage.setItem(k,raw)}catch(_){}IDB.set(k,raw)}}}
 // Anciennes données : numéros sénégalais à 9 chiffres => format international.
 function migratePhones(d){if(!d||!d.shop)return false;const before=JSON.stringify([d.shop.cc,d.users,d.clients]);d.shop.cc||='221';(d.users||[]).forEach(u=>{u.phone=fullPhone(u.phone)});(d.clients||[]).forEach(c=>{if(c.phone)c.phone=fullPhone(c.phone)});return before!==JSON.stringify([d.shop.cc,d.users,d.clients])}
 if(migratePhones(db))try{ls.set(KEY,JSON.stringify(db))}catch(e){}{const ph=ls.get(PKEY);if(ph&&/^[37]\d{8}$/.test(ph))ls.set(PKEY,'221'+ph)}
 lang=ls.get(LKEY)==='wo'?'wo':'fr';
 const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['fr','Français'],['wo','Wolof']].map(([k,l])=>`<button type="button" class="chip${lang===k?' on':''}" data-act="lang" data-v="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}<button type="button" class="chip voice${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}">${ic('vol',18)} ${voiceOn?t('Voix : oui'):t('Voix : non')}</button></div>`;
-const save=()=>ls.set(KEY,JSON.stringify(db));
+let storeFull=false;
+function save(){if(!db)return;db.rev=(db.rev||0)+1;const s=JSON.stringify(db);
+ try{localStorage.setItem(KEY,s)}catch(e){if(!storeFull){storeFull=true;setTimeout(()=>modal('Mémoire presque pleine','<p>Le téléphone n’a presque plus de place pour Sama Boutique. Vos données sont gardées dans une autre mémoire, mais <b>faites une sauvegarde maintenant</b> (Mon compte › Sauvegarde) et libérez de la place sur le téléphone.</p><button class="btn pri wide" data-act="close">OK</button>'),50)}}
+ IDB.set(KEY,s)}
 let me=null;
+
+// ---------- Données venues de l'extérieur (sauvegarde collée, plus tard serveur) ----------
+// Refuse tout ce qui pourrait injecter du code dans l'affichage : clés piégées, balises dans les champs non textuels,
+// types inattendus, tailles démesurées. Les champs de texte libre (noms, notes) sont toujours échappés à l'affichage.
+const FREE_TXT=new Set(['name','note','text','label']),NUM_KEYS=new Set(['price','cost','stock','alert','qty','amount','extra','at','cashStart','created','trialEnd','paidUntil','delta','months','rev','v']);
+function cleanData(d){let n=0;const bad=m=>{throw new Error(m)};
+ const walk=(v,k,dp)=>{if(++n>3e6||dp>12)bad('trop grand');
+  if(Array.isArray(v))return v.map(x=>walk(x,k,dp+1));
+  if(v&&typeof v==='object'){const o={};for(const [kk,x] of Object.entries(v)){if(!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(kk))bad('clé interdite');o[kk]=walk(x,kk,dp+1)}return o}
+  if(typeof v==='string'){if(v.length>(FREE_TXT.has(k)?2000:300))bad('texte trop long');
+   if(NUM_KEYS.has(k)){if(!/^-?\d+(\.\d+)?$/.test(v))bad('nombre attendu');return +v}
+   if(!FREE_TXT.has(k)&&/[<>"'`&\\]/.test(v))bad('caractère interdit');return v}
+  if(typeof v==='number'){if(!Number.isFinite(v))bad('nombre invalide');return v}
+  if(typeof v==='boolean'||v===null)return v;bad('type interdit')};
+ const o=walk(d,'',0);
+ if(!o||typeof o.shop!=='object'||!o.shop||typeof o.shop.name!=='string'||!Array.isArray(o.users)||!Array.isArray(o.ops)||!o.users.some(u=>u&&u.role==='owner'&&typeof u.id==='string'))bad('structure');
+ o.products=Array.isArray(o.products)?o.products:[];o.clients=Array.isArray(o.clients)?o.clients:[];return o}
+// Sauvegarde chiffrée (AES-GCM 256, clé tirée du code du propriétaire par PBKDF2-SHA-256, 600 000 tours).
+const B64={to:u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)},from:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function bkKey(pin,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(obj,pin){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await bkKey(pin,salt),new TextEncoder().encode(JSON.stringify(obj))));
+ const a=new Uint8Array(28+ct.length);a.set(salt);a.set(iv,16);a.set(ct,28);return 'SAMA1.'+B64.to(a)}
+async function unseal(txt,pin){const a=B64.from(txt.slice(6).replace(/\s+/g,''));
+ const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(16,28)},await bkKey(pin,a.slice(0,16)),a.slice(28));return JSON.parse(new TextDecoder().decode(pt))}
 
 // ---------- Sécurité du code ----------
 async function hashPin(pin,salt){
@@ -248,7 +282,7 @@ async function setUserPin(u,v){u.salt=uid();u.pin=await hashPin(v,u.salt);u.fail
 const newRec=()=>Array.from(crypto.getRandomValues(new Uint32Array(10)),x=>x%10).join('');
 async function setRecovery(u){const c=newRec();u.recSalt=uid();u.rec=await hashPin(c,u.recSalt);return c}
 const fmtRec=c=>c.replace(/(\d{3})(\d{3})(\d{4})/,'$1 $2 $3');
-const newCode=()=>{let c;do{c=String(Math.floor(Math.random()*1e6)).padStart(6,'0')}while(weak(c));return c};
+const newCode=()=>{let c;do{c=String(crypto.getRandomValues(new Uint32Array(1))[0]%1e6).padStart(6,'0')}while(weak(c));return c};
 
 // ---------- Données ----------
 const user=id=>db.users.find(u=>u.id===id);
@@ -602,7 +636,8 @@ vente(){
  const by=k=>sum(sales.filter(o=>o.pay===k),'amount');
  const low=db.products.filter(p=>p.stock<=p.alert);
  const feed=db.ops.filter(o=>!feedMine||o.by===me.id).slice(-5).reverse();
- return `${subBanner()}<div class="big2"><button class="bigbtn sell" data-act="sale">${ic('receipt',44)} ${t('J’ai vendu')}</button><button class="bigbtn spend" data-act="expense">${ic('out',44)} ${t('J’ai dépensé')}</button></div>
+ const bkOld=isOwner()&&db.ops.length>=20&&Date.now()-(db.shop.lastBackup||db.shop.created||0)>7*DAY;
+ return `${subBanner()}${bkOld?`<div class="card alert sec0"><b>${ic('alert',18)} Vos données sont seulement sur ce téléphone.</b> Faites une sauvegarde chaque semaine. <a class="btn sm pri" href="#compte">Sauvegarder</a></div>`:''}<div class="big2"><button class="bigbtn sell" data-act="sale">${ic('receipt',44)} ${t('J’ai vendu')}</button><button class="bigbtn spend" data-act="expense">${ic('out',44)} ${t('J’ai dépensé')}</button></div>
  <div class="stats"><div class="stat dark">${ic('cash',28)}<span class="sl">${t('Espèces en caisse')}</span><b>${fmt(cash())}</b>${isOwner()?`<div class="chips" style="margin-top:10px"><button class="chip" data-act="caisse" data-v="comptage">${t('Compter')}</button><button class="chip" data-act="caisse" data-v="retrait">${t('Retirer')}</button><button class="chip" data-act="caisse" data-v="apport">${t('Ajouter')}</button></div>`:''}</div>
  <div class="stat">${ic('receipt',28)}<span class="sl">${t('Ventes du jour')}</span><b>${fmt(sum(sales,'amount'))}</b><small><i class="dot" style="background:${PAYC.wave}"></i> ${fmt(by('wave'))} &nbsp; <i class="dot" style="background:${PAYC.om}"></i> ${fmt(by('om'))}</small></div>
  <a class="stat" href="#credits">${ic('credit',28)}<span class="sl">${t('Crédits à recevoir')}</span><b>${fmt(totalOwed())}</b></a></div>
@@ -672,7 +707,7 @@ compte(){
  <div class="card list"><div class="item" style="flex-wrap:wrap"><div class="ico">${ic('chat')}</div><div class="grow"><b>${t('Langue')}</b></div>${langSw()}</div><div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>${t('Mon code secret')}</b><small class="mute">6 chiffres. Ne le donnez à personne.</small></div><button class="btn sm" data-act="chgPin">Changer</button></div>
  ${isOwner()?`<div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>${t('Pays de la boutique')}</b><small class="mute">${esc((COUNTRIES.find(c=>c[0]===CC())||['',''])[1])} (+${CC()}) · numéros tapés sans « + »</small></div><button class="btn sm" data-act="country">${t('Changer de pays')}</button></div>`:''}
  ${isOwner()?`<div class="item"><div class="ico">${ic('wallet')}</div><div class="grow"><b>Fonds de caisse au départ</b><small class="mute">Argent déjà dans la caisse avant la première vente : ${fmt(db.shop.cashStart)}</small></div><button class="btn sm" data-act="cashStart">Modifier</button></div>
- <div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Copie toutes les données (texte) pour les garder ailleurs.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>
+ <div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Texte chiffré avec votre code, à garder ailleurs. ${db.shop.lastBackup?`Dernière : ${esc(day(db.shop.lastBackup))}.`:'Aucune sauvegarde pour l’instant.'} Données : ${Math.ceil(JSON.stringify(db).length/1024)} Ko.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>
  <div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>Code de secours</b><small class="mute">10 chiffres sur papier, si vous oubliez votre code secret.</small></div><button class="btn sm" data-act="newRec">Nouveau</button></div>`:''}
  <div class="item"><div class="ico">${ic('logout')}</div><div class="grow"><b>Se déconnecter</b><small class="mute">Le prochain vendeur pourra se connecter.</small></div><button class="btn sm" data-act="logout">Sortir</button></div></div>
  ${isOwner()?`<div class="row-btns"><button class="btn danger" data-act="wipe">Effacer toutes les données de ce téléphone</button></div>`:''}`;
@@ -771,7 +806,7 @@ const ACT={
  newClient:()=>openClient(),editClient:a=>openClient(a.dataset.id),
  delClient:a=>{const c=client(a.dataset.id);if(owed(c.id)>0){$('#cerr').textContent=`Impossible : ${c.name} doit encore ${fmt(owed(c.id))}.`;return}db.clients=db.clients.filter(x=>x.id!==c.id);save();closeModal();render();toast('Client supprimé.')},
  caisse:a=>openCaisse(a.dataset.v),
- restore:()=>modal('Restaurer une sauvegarde',`<form data-form="restore"><p class="mute">Collez ici le texte copié avec « Sauvegarde › Copier ».</p><div class="field"><label for="rb">Sauvegarde</label><textarea id="rb" rows="6" required></textarea></div><p class="err" id="rerr2"></p><button class="btn pri wide">Restaurer</button></form>`),
+ restore:()=>modal('Restaurer une sauvegarde',`<form data-form="restore"><p class="mute">Collez ici le texte copié avec « Sauvegarde › Copier ». Le code du propriétaire de la sauvegarde sera demandé.</p><div class="field"><label for="rb">Sauvegarde</label><textarea id="rb" rows="6" required></textarea></div><p class="err" id="rerr2"></p><button class="btn pri wide">Restaurer</button></form>`),
  country:()=>modal(t('Pays de la boutique'),`<form data-form="country"><div class="field"><label for="ccy">${t('Pays de la boutique')}</label><select id="ccy">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===CC()?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div><p class="note">Les numéros déjà enregistrés ne changent pas. Le pays sert pour les nouveaux numéros tapés sans « + ».</p><button class="btn pri wide">${t('Enregistrer')}</button></form>`),
  privacy:()=>modal(t('Confidentialité'),`<div class="note" style="line-height:1.5">
  <p><b>Où sont vos données ?</b> Sur ce téléphone seulement : boutique, ventes, dépenses, crédits, clients et numéros. Elles ne sont envoyées à aucun serveur de Sama Boutique.</p>
@@ -800,7 +835,11 @@ const ACT={
  toggleM:a=>{const u=user(a.dataset.id);const go=()=>{u.active=!u.active;log('info',{text:`${u.name} ${u.active?'réactivé':'désactivé'}`});save();render()};u.active?confirmPin(`Désactiver ${u.name} ? La personne ne pourra plus se connecter.`,go):go()},
  chgPin:openChangePin,
  cashStart:()=>{modal('Fonds de caisse au départ',`<form data-form="cash"><div class="field"><label for="cs">Montant (F)</label><input id="cs" inputmode="numeric" value="${db.shop.cashStart||0}"></div><button class="btn pri wide">Enregistrer</button></form>`)},
- backup:async()=>{try{await navigator.clipboard.writeText(JSON.stringify(db));toast('Sauvegarde copiée. Collez-la dans un message ou un fichier.')}catch(e){toast('Copie refusée par le téléphone.')}},
+ backup:()=>{modal('Sauvegarde protégée',`<p>Tapez votre code secret. La sauvegarde sera chiffrée avec ce code : il faudra le même code pour la restaurer.</p>${pinHTML()}`);
+  setPin(async v=>{const e=await checkPin(me,v);if(e)return e;db.shop.lastBackup=Date.now();save();const txt=await seal(db,v);
+   modal('Sauvegarde prête',`<p>Gardez ce texte en lieu sûr (message à vous-même, e-mail). Il est chiffré : sans votre code, personne ne peut le lire.</p><div class="field"><label for="bk">Sauvegarde du ${esc(day(Date.now()))}</label><textarea id="bk" rows="5" readonly>${esc(txt)}</textarea></div><div class="row-btns"><button class="btn pri" data-act="copyBk">Copier</button><button class="btn" data-act="close">${t('Fermer')}</button></div>`);
+   try{await navigator.clipboard.writeText(txt);toast('Sauvegarde copiée.')}catch(e){}})},
+ copyBk:async()=>{const el=$('#bk');try{await navigator.clipboard.writeText(el.value)}catch(e){el.select();try{document.execCommand('copy')}catch(_){}}toast('Sauvegarde copiée.')},
  wipe:()=>confirmPin('Effacer toutes les données de la boutique sur ce téléphone ? Cette action est définitive.',()=>{ls.del(KEY);ls.del(PKEY);db=null;me=null;ss.del(SKEY);ob={step:1};auth={step:null};location.hash='';render()})
 };
 
@@ -814,8 +853,13 @@ const FORMS={
   if(k==='comptage'){if($('#ka').value.trim()===''){$('#kerr').textContent='Tapez l’argent compté.';return}delta=v-c;if(!delta){closeModal();toast('La caisse est juste.');return}}
   else{if(!v){$('#kerr').textContent='Tapez le montant.';return}if(k==='retrait'&&v>c){$('#kerr').textContent=`Il n’y a que ${fmt(c)} en caisse.`;return}delta=k==='retrait'?-v:v}
   log('caisse',{kind:k,delta,note,pay:'especes'});save();closeModal();render();toast(k==='comptage'?`Écart enregistré : ${delta>0?'+':'−'} ${fmt(Math.abs(delta))}`:'Caisse mise à jour.')},
- restore:()=>{let d;try{d=JSON.parse($('#rb').value)}catch(e){}if(!d||!d.shop||!Array.isArray(d.users)||!Array.isArray(d.ops)||!d.users.some(u=>u.role==='owner')){$('#rerr2').textContent='Ce texte n’est pas une sauvegarde Sama Boutique.';return}
-  const go=()=>{d.products||=[];d.clients||=[];migratePhones(d);db=d;save();ls.del(PKEY);me=null;ss.del(SKEY);auth={step:null};closeModal();history.replaceState(null,'','#vente');render();toast(`Boutique « ${d.shop.name} » restaurée.`)};me?confirmPin('Remplacer toutes les données de ce téléphone par la sauvegarde ?',go):go()},
+ restore:()=>{const raw=$('#rb').value.trim();
+  if(raw.length>40e6){$('#rerr2').textContent='Texte trop long.';return}
+  const finish=d=>{try{d=cleanData(d)}catch(e){modal('Sauvegarde refusée','<p>Ce texte n’est pas une sauvegarde Sama Boutique valide, ou il a été modifié. Rien n’a été changé sur ce téléphone.</p><button class="btn pri wide" data-act="close">OK</button>');return}
+   const go=()=>{migratePhones(d);db=d;save();ls.del(PKEY);me=null;ss.del(SKEY);auth={step:null};closeModal();history.replaceState(null,'','#vente');render();toast(`Boutique « ${d.shop.name} » restaurée.`)};me?confirmPin('Remplacer toutes les données de ce téléphone par la sauvegarde ?',go):go()};
+  if(/^SAMA1\./.test(raw)){modal('Code de la sauvegarde',`<p>Tapez le code secret du propriétaire qui a fait cette sauvegarde.</p>${pinHTML()}`);
+   setPin(async v=>{let d;try{d=await unseal(raw,v)}catch(e){return 'Code incorrect pour cette sauvegarde, ou texte incomplet.'}finish(d)});return}
+  let d=null;try{d=JSON.parse(raw)}catch(e){}if(!d){$('#rerr2').textContent='Ce texte n’est pas une sauvegarde Sama Boutique.';return}finish(d)},
  product:f=>{const id=f.dataset.id,name=$('#pn').value.trim(),price=num($('#pp').value),cost=num($('#pc').value),stock=num($('#ps').value),alert=num($('#pa').value);
   if(!price){$('#perr').textContent='Tapez le prix de vente.';return}
   if(db.products.some(p=>p.id!==id&&p.name.toLowerCase()===name.toLowerCase())){$('#perr').textContent='Un produit porte déjà ce nom.';return}
@@ -851,8 +895,16 @@ document.addEventListener('keydown',e=>{
 let idle=Date.now();['pointerdown','keydown'].forEach(t=>addEventListener(t,()=>{idle=Date.now()},{passive:true}));
 setInterval(()=>{if(me&&Date.now()-idle>15*60e3){logout();toast('Verrouillé après 15 minutes sans activité.')}},30e3);
 addEventListener('hashchange',()=>{if(me){closeModal();render()}});
+// Données modifiées dans un autre onglet : on recharge pour ne pas écraser son travail.
+addEventListener('storage',e=>{if(e.key!==KEY)return;if(!e.newValue){location.reload();return}try{db=JSON.parse(e.newValue)}catch(_){return}if(me)me=user(me.id)||null;closeModal();render()});
 
 render();
+// Copie IndexedDB : reprise si localStorage est vide, abîmé ou plus ancien ; sinon création de la copie.
+IDB.get(KEY).then(s=>{let d=null;try{d=s&&JSON.parse(s)}catch(e){}
+ if(d&&d.shop&&(!db||(d.rev||0)>(db.rev||0))){db=d;migratePhones(db);if(me)me=user(me.id)||null;try{localStorage.setItem(KEY,s)}catch(e){}render()}
+ else if(db&&!d)IDB.set(KEY,JSON.stringify(db))});
+// Demander au navigateur de ne pas effacer les données quand le téléphone manque de place.
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 // Dans l'application installée, les fichiers sont déjà sur le téléphone : pas de service worker.
 try{if(!window.SB_NATIVE&&'serviceWorker' in navigator&&window.top===window&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js')}catch(e){}
 }

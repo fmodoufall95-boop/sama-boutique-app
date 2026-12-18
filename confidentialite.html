@@ -2,6 +2,8 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sama Boutique — Confidentialité et suppression des données</title>
 <meta name="theme-color" content="#1d5440">
@@ -43,7 +45,7 @@ li{margin:4px 0}
 <h2>3. Ce qui sort du téléphone, et seulement à votre demande</h2>
 <ul>
 <li><b>Reçus et rappels WhatsApp :</b> quand vous appuyez sur « WhatsApp », le texte du reçu ou du rappel est passé à l’application WhatsApp, qui l’envoie au numéro choisi. WhatsApp applique alors sa propre politique de confidentialité.</li>
-<li><b>Sauvegarde :</b> le bouton « Copier » met une copie de vos données dans le presse-papiers ; c’est vous qui décidez où la coller.</li>
+<li><b>Sauvegarde :</b> le bouton « Copier » produit un texte <b>chiffré</b> (AES-256) avec le code secret du propriétaire ; c’est vous qui décidez où le garder. Sans ce code, il est illisible.</li>
 <li><b>Lecture à voix haute :</b> elle utilise le moteur de synthèse vocale du téléphone.</li>
 </ul>
 
