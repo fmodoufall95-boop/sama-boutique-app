@@ -1,0 +1,75 @@
+# Fabrique l'application Android de Sama Boutique et la met en téléchargement :
+# https://github.com/fmodoufall95-boop/sama-boutique-app/releases/latest/download/sama-boutique.apk
+# L'appli est signée avec la clé gardée dans le secret ANDROID_SIGNING (« motdepasse base64 »),
+# pour que chaque nouvelle version s'installe par-dessus l'ancienne sans perdre les données.
+name: Appli Android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: apk
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Vérifier la clé de signature
+        env:
+          SIGNING: ${{ secrets.ANDROID_SIGNING }}
+        run: |
+          if [ -z "$SIGNING" ]; then
+            echo "::error::Secret ANDROID_SIGNING absent : ajoutez-le dans Settings › Secrets and variables › Actions."
+            exit 1
+          fi
+          echo "$SIGNING" | cut -d' ' -f2 | base64 -d > "$RUNNER_TEMP/sama.p12"
+          echo "STORE_PASS=$(echo "$SIGNING" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "::add-mask::$(echo "$SIGNING" | cut -d' ' -f1)"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: android-build/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Copier l'application web
+        run: |
+          mkdir -p android-build/www
+          cp -r index.html app.js native.js style.css fonts.css fonts icons icon.svg manifest.webmanifest sw.js audio android-build/www/
+      - name: Préparer le projet Android
+        working-directory: android-build
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          npm ci
+          npx cap add android
+          npm run assets
+          npx cap sync android
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"0.1.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -n "versionCode\|versionName" android/app/build.gradle
+      - name: Construire l'APK signé
+        working-directory: android-build/android
+        run: |
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/sama.p12" \
+            -Pandroid.injected.signing.store.password="$STORE_PASS" \
+            -Pandroid.injected.signing.key.alias=sama \
+            -Pandroid.injected.signing.key.password="$STORE_PASS"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/sama-boutique.apk"
+          rm -f "$RUNNER_TEMP/sama.p12"
+      - name: Mettre en téléchargement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="v0.1.${{ github.run_number }}"
+          gh release create "$V" "$RUNNER_TEMP/sama-boutique.apk" --latest \
+            --title "Sama Boutique $V (test)" \
+            --notes "Version de test pour Android 8 et plus. Installer par-dessus la version précédente : les données sont gardées."
