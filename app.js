@@ -207,7 +207,9 @@ const tl=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,t(v)]));
 const CATS=['Achat de marchandise','Transport','Électricité / eau','Loyer','Salaire','Autre'];
 const ROLE={owner:'Propriétaire',seller:'Vendeur'};
 // ---------- Abonnement ----------
-const PLANS={petite:{label:'Petite boutique',sellers:1,price:2500},moyenne:{label:'Boutique moyenne',sellers:4,price:5000},grande:{label:'Grande boutique',sellers:Infinity,price:10000}};
+// La formule dépend du nombre de vendeurs ET du nombre de ventes sur 30 jours (on ne peut pas cacher son activité
+// en partageant un compte vendeur). Seuils provisoires (≈ 20 et 65 ventes par jour) : à ajuster avec les données des testeurs.
+const PLANS={petite:{label:'Petite boutique',sellers:1,sales:600,price:2500},moyenne:{label:'Boutique moyenne',sellers:4,sales:2000,price:5000},grande:{label:'Grande boutique',sellers:Infinity,sales:Infinity,price:10000}};
 const DAY=864e5,TRIAL_DAYS=120,GRACE_DAYS=3,DURATIONS=[1,3,12];
 const addMonths=(t,m)=>{const d=new Date(t);d.setMonth(d.getMonth()+m);return d.getTime()};
 const day=t=>new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
@@ -328,7 +330,11 @@ function subState(){const s=sub(),now=Date.now(),end=Math.max(s.trialEnd,s.paidU
  return{st:'expire',end,days:0}}
 const canWork=()=>subState().st!=='expire';
 const sellersCount=()=>db.users.filter(u=>u.role==='seller'&&u.active).length;
-const fitPlan=()=>Object.keys(PLANS).find(k=>PLANS[k].sellers>=sellersCount());
+const fmtN=n=>n.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g,' ');
+const sales30=()=>db.ops.filter(o=>o.type==='vente'&&!o.void&&o.at>=Date.now()-30*DAY).length;
+const planWhy=k=>PLANS[k].sellers<sellersCount()?'Trop petite pour votre équipe':PLANS[k].sales<sales30()?'Trop petite pour vos ventes':'';
+const planOk=k=>!planWhy(k);
+const fitPlan=()=>Object.keys(PLANS).find(planOk);
 function recordPayment(plan,months,provider,ref){const s=sub(),now=Date.now(),amount=PLANS[plan].price*months;
  const from=Math.max(now,s.paidUntil||0,s.trialEnd);s.paidUntil=addMonths(from,months);s.plan=plan;
  s.payments.push({id:uid(),at:now,plan,months,provider,amount,ref});log('info',{text:`Abonnement payé : ${PLANS[plan].label}, ${months} mois (${PAY[provider]||provider})`});save()}
@@ -606,7 +612,7 @@ function subBanner(){const x=subState(),o=isOwner()&&!STORE,pay=o?`<a class="btn
 function subBlocked(){modal('Abonnement terminé',`<p>Les ventes et les dépenses ne peuvent plus être enregistrées tant que l’abonnement n’est pas renouvelé. Toutes vos données sont gardées et restent consultables.</p>${STORE?'<p><b>Mettez à jour l’application depuis le store pour continuer.</b></p>':isOwner()?`<a class="btn pri wide" href="#abonnement">${ic('card')} Renouveler l’abonnement</a>`:'<p><b>Prévenez le propriétaire de la boutique.</b></p>'}`)}
 let SB={months:1};
 function payNow(provider){const plan=SB.plan||fitPlan(),months=SB.months,amount=PLANS[plan].price*months;
- if(PLANS[plan].sellers<sellersCount()){toast('Cette formule est trop petite pour votre équipe.');return}
+ if(!planOk(plan)){toast(planWhy(plan)+'.');return}
  const name=provider==='wave'?'Wave':'Orange Money';
  if(db.demo){modal(`Payer avec ${name}`,`<p><b>Boutique d’exemple : paiement simulé.</b> Aucun argent n’est débité.</p><p>${esc(PLANS[plan].label)} · ${months} mois · <b>${fmt(amount)}</b></p><button class="btn pri wide" data-act="paySim" data-p="${provider}">Simuler le paiement réussi</button>`);return}
  modal(`Payer avec ${name}`,`<p>${esc(PLANS[plan].label)} · ${months} mois · <b>${fmt(amount)}</b></p><p>Le paiement en ligne s’activera quand l’application sera reliée au serveur en ligne et au compte marchand ${name} de Sama Boutique. En attendant, votre accès continue normalement.</p><button class="btn wide" data-act="close">${t('Fermer')}</button>`)}
@@ -689,13 +695,13 @@ equipe(){
  <p class="note sec">Code oublié ou nouveau téléphone : « Réinitialiser l’accès » donne un nouveau code d’activation. Après 5 codes faux, l’accès est bloqué 5 minutes, puis plus longtemps à chaque nouveau blocage.</p>`;
 },
 abonnement(){
- const s=sub(),x=subState(),need=fitPlan(),cur=SB.plan||(PLANS[s.plan].sellers>=sellersCount()?s.plan:need);SB.plan=cur;
+ const s=sub(),x=subState(),need=fitPlan(),cur=SB.plan&&planOk(SB.plan)?SB.plan:planOk(s.plan)?s.plan:need;SB.plan=cur;
  const ST={essai:'Essai gratuit',actif:'Actif',grace:'À renouveler',expire:'Terminé'};
  return `<div class="head"><div><h1>${t('Mon abonnement')}</h1><div class="mute">${esc(PLANS[s.plan].label)} · ${ST[x.st]} · jusqu’au ${day(x.end)}</div></div><span class="tag${x.st==='grace'||x.st==='expire'?' warn':''}">${ST[x.st]}</span></div>
  ${subBanner()}
  ${STORE?`<div class="card sec"><p>${STORE_MSG}</p></div>`:`
- <h2 class="sec">1. Taille de votre boutique</h2><p class="mute">Votre équipe : ${sellersCount()} vendeur(s) en plus de vous.</p>
- <div class="plans">${Object.entries(PLANS).map(([k,p])=>{const ok=p.sellers>=sellersCount();return `<button class="plan${k===cur?' on':''}" data-act="pickPlan" data-v="${k}" ${ok?'':'disabled'} aria-pressed="${k===cur}"><b>${esc(p.label)}</b><span class="pp">${fmt(p.price)}<small> / mois</small></span><small>${p.sellers===Infinity?'Vendeurs illimités':`Jusqu’à ${p.sellers} vendeur${p.sellers>1?'s':''}`}</small>${ok?'':'<small class="err">Trop petite pour votre équipe</small>'}</button>`}).join('')}</div>
+ <h2 class="sec">1. Taille de votre boutique</h2><p class="mute">Votre activité : ${sellersCount()} vendeur(s) en plus de vous · ${sales30()} vente(s) sur les 30 derniers jours. La formule tient compte des deux.</p>${x.st==='actif'&&!planOk(s.plan)?`<div class="card alert"><b>${ic('alert',18)} Votre activité dépasse la formule « ${esc(PLANS[s.plan].label)} ».</b> Elle reste valable jusqu’au ${day(x.end)} ; au prochain paiement, la formule « ${esc(PLANS[need].label)} » sera demandée.</div>`:''}
+ <div class="plans">${Object.entries(PLANS).map(([k,p])=>{const ok=planOk(k),why=planWhy(k);return `<button class="plan${k===cur?' on':''}" data-act="pickPlan" data-v="${k}" ${ok?'':'disabled'} aria-pressed="${k===cur}"><b>${esc(p.label)}</b><span class="pp">${fmt(p.price)}<small> / mois</small></span><small>${p.sellers===Infinity?'Vendeurs et ventes illimités':`Jusqu’à ${p.sellers} vendeur${p.sellers>1?'s':''} · ${fmtN(p.sales)} ventes / mois`}</small>${ok?'':`<small class="err">${why}</small>`}</button>`}).join('')}</div>
  <h2 class="sec">2. Durée</h2><div class="chips">${DURATIONS.map(m=>`<button class="chip${SB.months===m?' on':''}" data-act="pickMonths" data-v="${m}">${m} mois</button>`).join('')}</div>
  <div class="total sec"><span>${t('Total')}</span><b>${fmt(PLANS[cur].price*SB.months)}</b></div>
  <div class="big2"><button class="bigbtn wavebtn" data-act="pay" data-p="wave"><i class="dot" style="background:${PAYC.wave};width:22px;height:22px"></i> ${t('Payer')} avec Wave</button><button class="bigbtn ombtn" data-act="pay" data-p="om"><i class="dot" style="background:${PAYC.om};width:22px;height:22px"></i> ${t('Payer')} avec Orange Money</button></div>
