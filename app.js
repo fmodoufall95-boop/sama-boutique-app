@@ -364,8 +364,8 @@ async function pinKey(k){
 
 // ---------- Illustration ----------
 // Photo d’accueil : le propriétaire consulte sa boutique sur son téléphone (fichier local, hors connexion)
-const hero=()=>`<img class="hero" src="hero.webp" width="960" height="800" alt="Un commerçant consulte sa boutique sur son téléphone : caisse, ventes du jour et crédits" decoding="async">`;
-const artPanel=(show)=>`<div class="art${show?' show':''}"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div><h1>Ventes, caisse et crédits, dans votre poche.</h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p></div>${hero()}</div>`;
+const hero=()=>`<img class="hero" src="hero.webp" width="936" height="787" alt="Un commerçant consulte sa boutique sur son téléphone : caisse, ventes du jour et crédits" decoding="async">`;
+const artPanel=(show)=>`<div class="art${show?' show':''}"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div class="art-copy"><h1>Ventes, caisse et crédits, <em>dans votre poche.</em></h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p><ul class="perks"><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Marche sans internet</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Français et wolof</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Données sur votre téléphone</li></ul></div><div class="art-photo">${hero()}</div></div>`;
 
 // ---------- Création de la boutique ----------
 let ob={step:1};

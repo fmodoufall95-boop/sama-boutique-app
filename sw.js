@@ -1,6 +1,6 @@
 // Hors connexion : tous les fichiers de l'application sont gardés sur le téléphone.
 // Réseau d'abord (3 s maximum) pour recevoir les mises à jour ; sinon la copie du téléphone est utilisée.
-const C='sama-boutique-v8',F=['./','index.html','style.css','fonts.css','fonts/figtree-latin.woff2','fonts/figtree-latin-ext.woff2','native.js','app.js','manifest.webmanifest','icon.svg','hero.webp','icons/icon-192.png','icons/icon-512.png'];
+const C='sama-boutique-v9',F=['./','index.html','style.css','fonts.css','fonts/figtree-latin.woff2','fonts/figtree-latin-ext.woff2','native.js','app.js','manifest.webmanifest','icon.svg','hero.webp','icons/icon-192.png','icons/icon-512.png'];
 const FONTS=/^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 // Enregistrements wolof (audio/wo/index.json) gardés aussi pour l'usage hors connexion.
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F).then(()=>fetch('audio/wo/index.json').then(r=>r.json()).then(j=>c.addAll(['audio/wo/index.json',...Object.values(j).map(f=>'audio/wo/'+f)])).catch(()=>{}))).then(()=>self.skipWaiting())));
