@@ -706,6 +706,9 @@ function render(){
 // Les chiffres du code secret ne sont JAMAIS lus.
 var voiceOn=(()=>{try{return localStorage.getItem('samaBoutique.voice')==='1'}catch(e){return false}})();
 const synth=typeof speechSynthesis!=='undefined'?speechSynthesis:null;
+// Application installée : voix native du téléphone (native.js), plus fiable que la WebView.
+const NT=window.SB_TTS||null;
+const hasLang=l=>NT?(NT.langs()||[]).some(x=>String(x).toLowerCase().replace('_','-').startsWith(l)):!!pickVoice(l);
 let voices=[];const loadVoices=()=>{try{voices=synth?synth.getVoices():[]}catch(e){voices=[]}};
 if(synth){loadVoices();try{synth.addEventListener('voiceschanged',loadVoices)}catch(e){}}
 const pickVoice=l=>voices.find(v=>(v.lang||'').toLowerCase().replace('_','-').startsWith(l));
@@ -713,15 +716,15 @@ const WO_REV=Object.fromEntries(Object.entries(WO).map(([f,w])=>[w,f]));
 let WO_CLIPS={};fetch('audio/wo/index.json').then(r=>r.ok?r.json():{}).then(j=>{WO_CLIPS=j||{}}).catch(()=>{});
 const sayClean=x=>String(x||'').replace(/\s+/g,' ').replace(/(\d) (?=\d{3}(\D|$))/g,'$1').replace(/(\d) ?F\b/g,'$1 francs').replace(/[·›|]/g,', ').replace(/[«»…]/g,'').trim();
 let curAudio=null;
-function speakNow(txt,v,l){try{synth.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang=v?v.lang:l;if(v)u.voice=v;u.rate=.95;synth.speak(u)}catch(e){}}
+function speakNow(txt,v,l){if(NT){NT.speak(txt,v?v.lang:l,1).catch(()=>{});return}try{synth.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang=v?v.lang:l;if(v)u.voice=v;u.rate=.95;synth.speak(u)}catch(e){}}
 function say(x,force){if((!voiceOn&&!force)||!x)return;const raw=String(x).replace(/\s+/g,' ').trim();if(!raw)return;
  try{curAudio&&curAudio.pause()}catch(e){}
  const fr=WO_REV[raw]||raw,wo=WO[fr];
  if(lang==='wo'){const clip=WO_CLIPS[fr];if(clip){curAudio=new Audio('audio/wo/'+clip);curAudio.play().catch(()=>{});return}
-  const vw=pickVoice('wo');if(vw&&wo&&synth){speakNow(sayClean(wo),vw,'wo');return}}
- if(synth)speakNow(sayClean(lang==='wo'?fr:raw),pickVoice('fr-fr')||pickVoice('fr'),'fr-FR')}
-const voiceInfo=()=>{loadVoices();const f=!!pickVoice('fr'),w=!!pickVoice('wo'),c=Object.keys(WO_CLIPS).length;
- return !synth?'Ce téléphone ne permet pas la lecture à voix haute.':`Voix française : ${f?'disponible':'non installée (Paramètres › Synthèse vocale)'}. Wolof : ${w?'voix du téléphone':c?c+' phrases enregistrées':'pas de voix wolof sur ce téléphone, lecture en français'}.`};
+  const vw=pickVoice('wo');if(wo&&(NT?hasLang('wo'):vw&&synth)){speakNow(sayClean(wo),NT?null:vw,'wo');return}}
+ if(synth||NT)speakNow(sayClean(lang==='wo'?fr:raw),pickVoice('fr-fr')||pickVoice('fr'),'fr-FR')}
+const voiceInfo=()=>{loadVoices();const f=hasLang('fr'),w=hasLang('wo'),c=Object.keys(WO_CLIPS).length;
+ return !synth&&!NT?'Ce téléphone ne permet pas la lecture à voix haute.':`Voix française : ${f?'disponible':'non installée (Paramètres › Synthèse vocale)'}. Wolof : ${w?'voix du téléphone':c?c+' phrases enregistrées':'pas de voix wolof sur ce téléphone, lecture en français'}.`};
 function labelOf(el){if(!el)return'';if(el.classList&&el.classList.contains('pbtn')){const b=el.querySelector('b'),m=el.querySelector('small');return (b?b.textContent:'')+(m?', '+m.textContent.split('·')[0]:'')}if(el.matches('input,select,textarea')){const l=el.id&&document.querySelector(`label[for="${el.id}"]`);return(l?l.textContent:'')+(el.tagName==='SELECT'&&el.selectedOptions[0]?' : '+el.selectedOptions[0].textContent:'')}
  return el.getAttribute('aria-label')||el.textContent}
 // Appui long (0,6 s) : écouter sans déclencher l'action. Appui simple : l'action se fait et le bouton est lu.
@@ -767,7 +770,7 @@ const ACT={
  country:()=>modal(t('Pays de la boutique'),`<form data-form="country"><div class="field"><label for="ccy">${t('Pays de la boutique')}</label><select id="ccy">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===CC()?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div><p class="note">Les numéros déjà enregistrés ne changent pas. Le pays sert pour les nouveaux numéros tapés sans « + ».</p><button class="btn pri wide">${t('Enregistrer')}</button></form>`),
  privacy:()=>modal(t('Confidentialité'),`<div class="note" style="line-height:1.5">
  <p><b>Où sont vos données ?</b> Sur ce téléphone seulement : boutique, ventes, dépenses, crédits, clients et numéros. Elles ne sont envoyées à aucun serveur de Sama Boutique.</p>
- <p><b>Ce qui sort du téléphone :</b> le texte d’un reçu ou d’un rappel, seulement quand vous appuyez sur « WhatsApp » (il passe alors par WhatsApp) ; et le chargement de la police d’écriture depuis Google Fonts, qui voit l’adresse internet du téléphone.</p>
+ <p><b>Ce qui sort du téléphone :</b> le texte d’un reçu ou d’un rappel, seulement quand vous appuyez sur « WhatsApp » (il passe alors par WhatsApp).</p>
  <p><b>Codes secrets :</b> jamais enregistrés en clair (empreinte PBKDF2-SHA-256) et jamais lus à voix haute.</p>
  <p><b>Vos droits :</b> au Sénégal, la loi n° 2008-12 du 25 janvier 2008 protège les données personnelles ; la CDP (Commission de protection des données personnelles) la fait respecter. Pour tout effacer : « Mon compte » › « Effacer toutes les données de ce téléphone ».</p>
  <p><b>Clients :</b> notez seulement le nom et le numéro dont vous avez besoin, avec leur accord.</p>
@@ -778,7 +781,7 @@ const ACT={
  pay:a=>payNow(a.dataset.p),
  paySim:a=>{recordPayment(SB.plan||fitPlan(),SB.months,a.dataset.p,'SIMUL');closeModal();render();toast('Paiement enregistré. Merci !')},
  lang:a=>{lang=a.dataset.v;ls.set(LKEY,lang);render();if(voiceOn)say(lang==='wo'?'Wolof':'Français')},
- voice:()=>{voiceOn=!voiceOn;ls.set('samaBoutique.voice',voiceOn?'1':'0');render();if(voiceOn){say(t('La voix est activée. Appuyez longtemps sur un bouton pour l’écouter sans le toucher.'),true)}else try{synth&&synth.cancel()}catch(e){}},
+ voice:()=>{voiceOn=!voiceOn;ls.set('samaBoutique.voice',voiceOn?'1':'0');render();if(voiceOn){say(t('La voix est activée. Appuyez longtemps sur un bouton pour l’écouter sans le toucher.'),true)}else try{NT?NT.stop():synth&&synth.cancel()}catch(e){}},
  showExtra:()=>{$('#sxw').hidden=false;$('#sxb').hidden=true;$('#sx').focus()},
  rcpt:a=>showReceipt(db.ops.find(x=>x.id===a.dataset.id)),
  copyRc:async()=>{try{await navigator.clipboard.writeText(RC);toast(t('Texte copié.'))}catch(e){toast('—')}},
@@ -845,5 +848,6 @@ setInterval(()=>{if(me&&Date.now()-idle>15*60e3){logout();toast('Verrouillé apr
 addEventListener('hashchange',()=>{if(me){closeModal();render()}});
 
 render();
-try{if('serviceWorker' in navigator&&window.top===window&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js')}catch(e){}
+// Dans l'application installée, les fichiers sont déjà sur le téléphone : pas de service worker.
+try{if(!window.SB_NATIVE&&'serviceWorker' in navigator&&window.top===window&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js')}catch(e){}
 }
