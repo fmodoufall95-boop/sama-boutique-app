@@ -55,7 +55,7 @@ const initial=s=>(String(s||'?').trim()[0]||'?').toUpperCase();
 const PAY={especes:'Espèces',wave:'Wave',om:'Orange Money',credit:'À crédit'};
 // Wolof : traduction à faire relire par un locuteur natif (orthographe CLAD).
 const WO={
- // Traductions obtenues avec machinetranslation.com (fournies par le propriétaire), à faire relire par une personne de langue maternelle wolof.
+ // Traductions obtenues avec machinetranslation.com (fournies par le propriétaire), corrigées selon le contexte de l’application ; à faire relire par une personne de langue maternelle wolof.
  "Voix : oui":"Voix : Waaw",
  "Voix : non":"Voix : Déedéet",
  "À rembourser le":"Bés bi mu wara fay",
@@ -69,7 +69,7 @@ const WO={
  "Pour quoi ? (facultatif)":"Lan moo tax ? (bu bëggee)",
  "Date du crédit":"Bés bi mou léb",
  "Avance payée (facultatif)":"Xaalis bi mu awacé (bu bëggee)",
- "Avance payée avec":"Awacénama",
+ "Avance payée avec":"Avance bi, fay na ak",
  "Enregistrer le crédit":"Enregistrer bor bi",
  "Crédit enregistré":"Bor bi Enregistrer nagnou ko",
  "à recevoir":"xaalis bi ñu war a jot",
@@ -82,7 +82,7 @@ const WO={
  "Crédit":"Bor",
  "Dont en retard":"Yi tardé",
  "En retard":"Tardé na",
- "prévu le":"bess bignouko diap",
+ "prévu le":"bés bi ñu ko waroon a fay",
  "Détail":"Leeral",
  "Aucun client. Appuyez sur « Nouveau crédit » pour noter le premier.":"Amul benn client. Bësal ci « Bor bu bees ».",
  "La voix est activée. Appuyez longtemps sur un bouton pour l’écouter sans le toucher.":"Voix bi dox na. Bësal ci bouton bi te téye ko tuuti ngir déglu li mu wax.",
@@ -110,11 +110,11 @@ const WO={
  "J’ai vendu":"Jaay naa",
  "J’ai dépensé":"Dépenser naa xaalis",
  "Espèces en caisse":"Xaalis bi nekk ci caisse bi",
- "Ventes du jour":"Lima Jaay tey",
+ "Ventes du jour":"Jaay yu tey",
  "Crédits à recevoir":"Bor yi ñu wara fay",
  "Compter":"Waññ",
- "Retirer":"Dindil",
- "Ajouter":"Yokk",
+ "Retirer":"Génne xaalis",
+ "Ajouter":"Yokk xaalis",
  "Stock bas":"Stock bi néew na",
  "Ce qui se passe dans la boutique":"Li xew ci butik bi",
  "Historique":"Li weesu",
@@ -136,7 +136,7 @@ const WO={
  "Code d’activation":"Code d'activation",
  "Choisissez votre code secret":"Tànnal sa code secret",
  "Tapez le code une 2e fois":"Dugalal code bi encore",
- "Chercher un produit":"Set produit",
+ "Chercher un produit":"Seet ab produit",
  "Autre montant":"Beneen montant",
  "Le client paie par":"Client bi fay na ak",
  "Total":"Total bi",
@@ -173,7 +173,7 @@ const WO={
  "Nouveau produit":"Produit bu bees",
  "en stock":"am na ci stock",
  "Prix":"Njëg",
- "Chercher":"Sétal fi",
+ "Chercher":"Seet",
  "Tout":"Lépp",
  "Ventes":"Jaay yi",
  "Dépenses":"Xaalis yi génn",
@@ -198,7 +198,7 @@ const WO={
  "Texte copié.":"Kopiyé na texte bi.",
  "Mon abonnement":"Sama abonnement",
  "Payer":"Fayal",
- "Essai gratuit":"Essaie gratuit",
+ "Essai gratuit":"Essai gratuit",
  "jours":"fan"
 };
 let lang='fr';
