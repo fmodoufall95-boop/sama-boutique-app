@@ -832,7 +832,10 @@ const ACT={
  void:a=>{const o=db.ops.find(x=>x.id===a.dataset.id);confirmPin(`Annuler « ${opInfo(o).t} »${o.amount?' de '+fmt(o.amount):''} ? Le stock et la caisse seront corrigés.`,()=>{voidOp(o);save();render();toast('Opération annulée.')})},
  newMember:openMember,
  resetM:a=>{const u=user(a.dataset.id);confirmPin(`Réinitialiser l’accès de ${u.name} ? Son code actuel ne marchera plus.`,()=>{u.pin=null;u.salt=null;u.act=newCode();u.fails=0;u.locks=0;u.lockUntil=0;log('info',{text:`Accès de ${u.name} réinitialisé`});save();render();showCode(u,'L’ancien code ne fonctionne plus.')})},
- toggleM:a=>{const u=user(a.dataset.id);const go=()=>{u.active=!u.active;log('info',{text:`${u.name} ${u.active?'réactivé':'désactivé'}`});save();render()};u.active?confirmPin(`Désactiver ${u.name} ? La personne ne pourra plus se connecter.`,go):go()},
+ toggleM:a=>{const u=user(a.dataset.id);
+  // Réactiver un vendeur compte comme en ajouter un : la formule doit le permettre (sinon : désactiver, payer moins, réactiver).
+  if(!u.active&&u.role==='seller'){const st=subState().st,pl=PLANS[sub().plan];if(st!=='essai'&&sellersCount()>=pl.sellers){modal('Formule trop petite',`<p>Votre formule « ${esc(pl.label)} » permet ${pl.sellers} vendeur(s) actif(s). Pour réactiver ${esc(u.name)}, choisissez une formule plus grande.</p><a class="btn pri wide" href="#abonnement">${t('Mon abonnement')}</a>`);return}}
+  const go=()=>{u.active=!u.active;log('info',{text:`${u.name} ${u.active?'réactivé':'désactivé'}`});save();render()};u.active?confirmPin(`Désactiver ${u.name} ? La personne ne pourra plus se connecter.`,go):go()},
  chgPin:openChangePin,
  cashStart:()=>{modal('Fonds de caisse au départ',`<form data-form="cash"><div class="field"><label for="cs">Montant (F)</label><input id="cs" inputmode="numeric" value="${db.shop.cashStart||0}"></div><button class="btn pri wide">Enregistrer</button></form>`)},
  backup:()=>{modal('Sauvegarde protégée',`<p>Tapez votre code secret. La sauvegarde sera chiffrée avec ce code : il faudra le même code pour la restaurer.</p>${pinHTML()}`);
