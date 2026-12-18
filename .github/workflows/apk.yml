@@ -1,4 +1,4 @@
-# Fabrique l'application Android de Sama Boutique et la met en téléchargement :
+# Fabrique l'application Android de Sama Boutique (APK pour les testeurs, AAB pour Google Play) et la met en téléchargement :
 # https://github.com/fmodoufall95-boop/sama-boutique-app/releases/latest/download/sama-boutique.apk
 # L'appli est signée avec la clé gardée dans le secret ANDROID_SIGNING (« motdepasse base64 »),
 # pour que chaque nouvelle version s'installe par-dessus l'ancienne sans perdre les données.
@@ -55,21 +55,22 @@ jobs:
           npx cap sync android
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"0.1.${{ github.run_number }}\"/" android/app/build.gradle
           grep -n "versionCode\|versionName" android/app/build.gradle
-      - name: Construire l'APK signé
+      - name: Construire l'APK (testeurs) et l'AAB (Google Play), signés
         working-directory: android-build/android
         run: |
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew assembleRelease bundleRelease --no-daemon \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/sama.p12" \
             -Pandroid.injected.signing.store.password="$STORE_PASS" \
             -Pandroid.injected.signing.key.alias=sama \
             -Pandroid.injected.signing.key.password="$STORE_PASS"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/sama-boutique.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/sama-boutique.aab"
           rm -f "$RUNNER_TEMP/sama.p12"
       - name: Mettre en téléchargement
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="v0.1.${{ github.run_number }}"
-          gh release create "$V" "$RUNNER_TEMP/sama-boutique.apk" --latest \
+          gh release create "$V" "$RUNNER_TEMP/sama-boutique.apk" "$RUNNER_TEMP/sama-boutique.aab" --latest \
             --title "Sama Boutique $V (test)" \
-            --notes "Version de test pour Android 8 et plus. Installer par-dessus la version précédente : les données sont gardées."
+            --notes "sama-boutique.apk : version de test à installer directement (Android 8 et plus), par-dessus la précédente sans perte de données. sama-boutique.aab : fichier à envoyer dans la Play Console."

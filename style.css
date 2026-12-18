@@ -180,3 +180,5 @@ textarea{width:100%;border:1px solid var(--line);border-radius:14px;padding:10px
 /* Lecture à voix haute */
 .chip.voice svg,.voicebtn svg{vertical-align:-3px}
 .voicebtn.on,.chip.voice.on{background:var(--g);color:#fff;border-color:var(--g)}
+/* Petits téléphones (360 px) : le texte d'une opération garde sa place, les boutons passent à la ligne. */
+@media (max-width:480px){.feed .row,.list .item{flex-wrap:wrap;row-gap:8px}.feed .row>.grow,.list .item>.grow{flex:1 1 150px}.feed .row .amt{margin-left:auto}}

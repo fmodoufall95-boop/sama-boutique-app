@@ -560,12 +560,16 @@ function drawChange(){const t=['Tapez votre code actuel','Choisissez le nouveau 
 }
 
 // ----- Abonnement : écrans -----
-function subBanner(){const x=subState(),o=isOwner(),pay=o?`<a class="btn sm pri" href="#abonnement">${ic('card',18)} ${t('Payer')}</a>`:'';
+// Appli installée depuis un store (Play Store / App Store) : pas de paiement Wave/Orange Money dans l'appli,
+// car les règles des stores imposent leur propre système pour les abonnements numériques.
+const STORE=!!window.SB_NATIVE;
+const STORE_MSG='Pendant la période de test, Sama Boutique est gratuite. Aucun paiement n’est demandé dans l’application.';
+function subBanner(){const x=subState(),o=isOwner()&&!STORE,pay=o?`<a class="btn sm pri" href="#abonnement">${ic('card',18)} ${t('Payer')}</a>`:'';
  if(x.st==='expire')return `<div class="card subx sec0"><b>${ic('alert',18)} Abonnement terminé.</b> Les ventes et dépenses ne peuvent plus être enregistrées. Vos données sont gardées. ${o?pay:'Prévenez le propriétaire.'}</div>`;
  if(x.st==='grace')return `<div class="card alert sec0"><b>${ic('alert',18)} Abonnement terminé le ${day(x.end)}.</b> Encore ${x.days} jour(s) pour payer avant le blocage des ventes. ${o?pay:'Prévenez le propriétaire.'}</div>`;
  if(x.days<=7)return `<div class="card alert sec0"><b>${x.st==='essai'?t('Essai gratuit'):'Abonnement'} : ${x.days} ${t('jours')} restants.</b> ${pay}</div>`;
  return x.st==='essai'?`<p class="note sec0">${t('Essai gratuit')} : ${x.days} ${t('jours')} restants.</p>`:''}
-function subBlocked(){modal('Abonnement terminé',`<p>Les ventes et les dépenses ne peuvent plus être enregistrées tant que l’abonnement n’est pas renouvelé. Toutes vos données sont gardées et restent consultables.</p>${isOwner()?`<a class="btn pri wide" href="#abonnement">${ic('card')} Renouveler l’abonnement</a>`:'<p><b>Prévenez le propriétaire de la boutique.</b></p>'}`)}
+function subBlocked(){modal('Abonnement terminé',`<p>Les ventes et les dépenses ne peuvent plus être enregistrées tant que l’abonnement n’est pas renouvelé. Toutes vos données sont gardées et restent consultables.</p>${STORE?'<p><b>Mettez à jour l’application depuis le store pour continuer.</b></p>':isOwner()?`<a class="btn pri wide" href="#abonnement">${ic('card')} Renouveler l’abonnement</a>`:'<p><b>Prévenez le propriétaire de la boutique.</b></p>'}`)}
 let SB={months:1};
 function payNow(provider){const plan=SB.plan||fitPlan(),months=SB.months,amount=PLANS[plan].price*months;
  if(PLANS[plan].sellers<sellersCount()){toast('Cette formule est trop petite pour votre équipe.');return}
@@ -654,12 +658,13 @@ abonnement(){
  const ST={essai:'Essai gratuit',actif:'Actif',grace:'À renouveler',expire:'Terminé'};
  return `<div class="head"><div><h1>${t('Mon abonnement')}</h1><div class="mute">${esc(PLANS[s.plan].label)} · ${ST[x.st]} · jusqu’au ${day(x.end)}</div></div><span class="tag${x.st==='grace'||x.st==='expire'?' warn':''}">${ST[x.st]}</span></div>
  ${subBanner()}
+ ${STORE?`<div class="card sec"><p>${STORE_MSG}</p></div>`:`
  <h2 class="sec">1. Taille de votre boutique</h2><p class="mute">Votre équipe : ${sellersCount()} vendeur(s) en plus de vous.</p>
  <div class="plans">${Object.entries(PLANS).map(([k,p])=>{const ok=p.sellers>=sellersCount();return `<button class="plan${k===cur?' on':''}" data-act="pickPlan" data-v="${k}" ${ok?'':'disabled'} aria-pressed="${k===cur}"><b>${esc(p.label)}</b><span class="pp">${fmt(p.price)}<small> / mois</small></span><small>${p.sellers===Infinity?'Vendeurs illimités':`Jusqu’à ${p.sellers} vendeur${p.sellers>1?'s':''}`}</small>${ok?'':'<small class="err">Trop petite pour votre équipe</small>'}</button>`}).join('')}</div>
  <h2 class="sec">2. Durée</h2><div class="chips">${DURATIONS.map(m=>`<button class="chip${SB.months===m?' on':''}" data-act="pickMonths" data-v="${m}">${m} mois</button>`).join('')}</div>
  <div class="total sec"><span>${t('Total')}</span><b>${fmt(PLANS[cur].price*SB.months)}</b></div>
  <div class="big2"><button class="bigbtn wavebtn" data-act="pay" data-p="wave"><i class="dot" style="background:${PAYC.wave};width:22px;height:22px"></i> ${t('Payer')} avec Wave</button><button class="bigbtn ombtn" data-act="pay" data-p="om"><i class="dot" style="background:${PAYC.om};width:22px;height:22px"></i> ${t('Payer')} avec Orange Money</button></div>
- <p class="note">Le temps payé s’ajoute à la fin de l’essai ou de l’abonnement en cours : rien n’est perdu en payant en avance. Après la date de fin, ${GRACE_DAYS} jours de grâce, puis les ventes sont bloquées (les données restent consultables).</p>
+ <p class="note">Le temps payé s’ajoute à la fin de l’essai ou de l’abonnement en cours : rien n’est perdu en payant en avance. Après la date de fin, ${GRACE_DAYS} jours de grâce, puis les ventes sont bloquées (les données restent consultables).</p>`}
  <div class="card sec"><h2>Paiements</h2><table><thead><tr><th>Date</th><th>Formule</th><th class="n">Montant</th></tr></thead><tbody>${s.payments.slice().reverse().map(p=>`<tr><td>${day(p.at)}</td><td>${esc(PLANS[p.plan].label)} · ${p.months} mois · ${PAY[p.provider]||p.provider}${p.ref==='SIMUL'?' (simulé)':''}</td><td class="n">${fmt(p.amount)}</td></tr>`).join('')||'<tr><td colspan="3" class="mute">Aucun paiement.</td></tr>'}</tbody></table></div>`;
 },
 compte(){
@@ -774,7 +779,7 @@ const ACT={
  <p><b>Codes secrets :</b> jamais enregistrés en clair (empreinte PBKDF2-SHA-256) et jamais lus à voix haute.</p>
  <p><b>Vos droits :</b> au Sénégal, la loi n° 2008-12 du 25 janvier 2008 protège les données personnelles ; la CDP (Commission de protection des données personnelles) la fait respecter. Pour tout effacer : « Mon compte » › « Effacer toutes les données de ce téléphone ».</p>
  <p><b>Clients :</b> notez seulement le nom et le numéro dont vous avez besoin, avec leur accord.</p>
- <p class="mute">Cette page changera quand la sauvegarde en ligne sera activée.</p></div><button class="btn pri wide" data-act="close">${t('Fermer')}</button>`),
+ <p class="mute">Cette page changera quand la sauvegarde en ligne sera activée. Version complète : <a href="https://fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html" target="_blank" rel="noopener">fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html</a></p></div><button class="btn pri wide" data-act="close">${t('Fermer')}</button>`),
  newRec:()=>confirmPin('Créer un nouveau code de secours ? L’ancien ne marchera plus.',async()=>{const c=await setRecovery(me);save();showRecovery(c)}),
  switchU:logout,
  pickPlan:a=>{SB.plan=a.dataset.v;render()},pickMonths:a=>{SB.months=+a.dataset.v;render()},
