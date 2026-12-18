@@ -363,10 +363,9 @@ async function pinKey(k){
 }
 
 // ---------- Illustration ----------
-const hero=()=>{const st=[...Array(8)].map((_,i)=>`<rect x="${20+i*35}" y="44" width="35" height="34" fill="${i%2?'#fff':'#dcebb0'}"/><circle cx="${37.5+i*35}" cy="78" r="17.5" fill="${i%2?'#fff':'#dcebb0'}"/>`).join('');
- const goods=[['#f2c14e',70,120],['#e86f4f',100,120],['#8fd3a8',130,120],['#f2c14e',190,120],['#fff',220,120],['#e86f4f',250,120],['#8fd3a8',70,148],['#fff',100,148],['#e86f4f',200,148],['#f2c14e',230,148]].map(([c,x,y])=>`<rect x="${x}" y="${y}" width="22" height="24" rx="3" fill="${c}"/>`).join('');
- return `<svg class="hero" viewBox="0 0 320 250" role="img" aria-label="Devanture d’une boutique de quartier"><rect x="34" y="80" width="252" height="160" rx="6" fill="#0f3a2b"/><rect x="50" y="100" width="220" height="120" rx="4" fill="#163f30"/><line x1="56" y1="145" x2="264" y2="145" stroke="#5c8a6f" stroke-width="3"/><line x1="56" y1="173" x2="264" y2="173" stroke="#5c8a6f" stroke-width="3"/>${goods}<rect x="70" y="190" width="180" height="50" rx="4" fill="#c98a5a"/><rect x="70" y="190" width="180" height="8" fill="#e0a877"/><rect x="132" y="206" width="56" height="20" rx="4" fill="#dcebb0"/><text x="160" y="220" text-anchor="middle" font-size="11" font-weight="700" fill="#1d5440" font-family="Figtree,sans-serif">CAISSE</text><rect x="20" y="30" width="280" height="16" rx="4" fill="#0f3a2b"/>${st}<rect x="110" y="6" width="100" height="26" rx="6" fill="#dcebb0"/><text x="160" y="24" text-anchor="middle" font-size="13" font-weight="800" fill="#1d5440" font-family="Figtree,sans-serif">BOUTIQUE</text></svg>`};
-const artPanel=()=>`<div class="art"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div><h1>Ventes, caisse et crédits, dans votre poche.</h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p></div>${hero()}</div>`;
+// Photo d’accueil : le propriétaire consulte sa boutique sur son téléphone (fichier local, hors connexion)
+const hero=()=>`<img class="hero" src="hero.webp" width="960" height="800" alt="Un commerçant consulte sa boutique sur son téléphone : caisse, ventes du jour et crédits" decoding="async">`;
+const artPanel=(show)=>`<div class="art${show?' show':''}"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div><h1>Ventes, caisse et crédits, dans votre poche.</h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p></div>${hero()}</div>`;
 
 // ---------- Création de la boutique ----------
 let ob={step:1};
@@ -381,7 +380,7 @@ function viewOnboard(){
  <p class="err">${esc(ob.err||'')}</p><button class="btn pri wide">Continuer</button></form>
  <div class="demo">Pour découvrir l’application sans rien saisir : <button class="linkbtn" data-act="demo">ouvrir une boutique d’exemple</button><br>Changement de téléphone : <button class="linkbtn" data-act="restore">restaurer une sauvegarde</button></div>`;
  else f=`${st}<button class="linkbtn" data-act="obBack">${ic('back',18)} Retour</button><h2>${ob.step===2?'Choisissez votre code secret':'Tapez le code une 2e fois'}</h2><p class="mute">${ob.step===2?'6 chiffres faciles à retenir pour vous, difficiles à deviner pour les autres. Ne le donnez à personne.':'Pour être sûr qu’il n’y a pas d’erreur.'}</p>${pinHTML()}`;
- return `<div class="auth">${artPanel()}<div class="aform">${langSw()}${f}</div></div>`;
+ return `<div class="auth">${artPanel(ob.step===1)}<div class="aform">${langSw()}${f}</div></div>`;
 }
 function mountOnboard(){
  if(ob.step===2)setPin(async v=>{if(weak(v))return WEAK;ob.pin=v;ob.step=3;render()},ob.msg||'');
@@ -432,7 +431,7 @@ function viewLogin(){
   <div class="row-btns" style="justify-content:center">${auth.step==='pin'?'<button class="linkbtn" data-act="forgot">'+t('Code oublié ?')+'</button>':''}<button class="linkbtn" data-act="notme">${t('Changer de numéro')}</button></div><p class="note" id="forgotmsg" style="text-align:center"></p>`;
  }}
  const demo=db.demo?`<div class="demo"><b>Boutique d’exemple.</b> Propriétaire : 77 000 00 01, code 135790. Vendeuse : 77 000 00 02, code 246813.</div>`:'';
- return `<div class="auth">${artPanel()}<div class="aform">${langSw()}${f}${demo}</div></div>`;
+ return `<div class="auth">${artPanel(auth.step==='phone')}<div class="aform">${langSw()}${f}${demo}</div></div>`;
 }
 function mountLogin(){
  const u=auth.uid&&user(auth.uid);if(!u)return;
