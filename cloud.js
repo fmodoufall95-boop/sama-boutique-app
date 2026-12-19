@@ -47,7 +47,6 @@ function SamaCloud(A){
  const on=()=>!!(CLOUD&&A.db&&A.db.cloud&&!A.db.cloud.mig&&!A.db.demo);
  const C=()=>A.db.cloud;
  const pending=()=>on()?A.db.ops.filter(o=>!o._s&&o.type!=='info').length:0;
- const mine=o=>!o._s&&o.type!=='info'&&o.by===A.me?.id;
 
  // Données reçues : même filtre que pour une sauvegarde collée (clés, types, tailles, caractères).
  const clean=v=>cleanData({shop:{name:'x'},users:[{id:'x',role:'owner'}],ops:[v]}).ops[0];
@@ -123,29 +122,44 @@ function SamaCloud(A){
   const c=C(),own=A.me.role==='owner';
   if(own&&c.sh&&c.sh!==sh()){await upd('shops',c.shop,{name:A.db.shop.name,cash_start:Math.max(0,A.db.shop.cashStart||0),country_code:A.db.shop.cc||'221'});c.sh=sh()}
   if(own){
-   for(const p of A.db.products.slice()){const h=ph(p);if(!p._new&&p._h===h)continue;
-    if(p._new){await ins('products',{id:p.id,shop_id:c.shop,name:p.name,price:p.price,alert:p.alert||0});
-     await ins('product_costs',{product_id:p.id,shop_id:c.shop,cost:p.cost||0},'resolution=merge-duplicates,return=minimal');
-     if(p.stock)await ins('ops',toRow({id:uid(),type:'ajust',at:Date.now(),by:A.me.id,pid:p.id,name:p.name,delta:p.stock}));
-     delete p._new}
-    else{await upd('products',p.id,{name:p.name,price:p.price,alert:p.alert||0,updated_at:iso(Date.now())});
-     await ins('product_costs',{product_id:p.id,shop_id:c.shop,cost:p.cost||0},'resolution=merge-duplicates,return=minimal')}
+   for(const p of A.db.products.slice()){const h=ph(p);if(p._new||p._h===h)continue;
+    await upd('products',p.id,{name:p.name,price:p.price,alert:p.alert||0,updated_at:iso(Date.now())});
+    await ins('product_costs',{product_id:p.id,shop_id:c.shop,cost:p.cost||0},'resolution=merge-duplicates,return=minimal');
     p._h=h;save0()}
    for(const id of (c.delP||[]).slice()){await upd('products',id,{deleted:true,updated_at:iso(Date.now())});c.delP=c.delP.filter(x=>x!==id);save0()}}
-  for(const x of A.db.clients.slice()){const h=ch(x);if(!x._new&&x._h===h)continue;
-   if(x._new){await ins('clients',{id:x.id,shop_id:c.shop,name:x.name,phone:x.phone||null});delete x._new}
-   else await upd('clients',x.id,{name:x.name,phone:x.phone||null,updated_at:iso(Date.now())});
+  for(const x of A.db.clients.slice()){const h=ch(x);if(x._new||x._h===h)continue;
+   await upd('clients',x.id,{name:x.name,phone:x.phone||null,updated_at:iso(Date.now())});
    x._h=h;save0()}
   for(const id of (c.delC||[]).slice()){await upd('clients',id,{deleted:true,updated_at:iso(Date.now())});c.delC=c.delC.filter(x=>x!==id);save0()}
-  // Les notes du journal (« Produit ajouté »…) sont écrites par le serveur lui-même : on ne les envoie pas.
-  A.db.ops.forEach(o=>{if(!o._s&&o.type==='info')o._s=1});
-  const q=A.db.ops.filter(mine);if(!q.length)return;
-  try{await ins('ops',q.map(toRow),'resolution=ignore-duplicates,return=minimal');q.forEach(o=>o._s=1)}
-  catch(e){if(e.net||e.status===401)throw e;
-   // Lot refusé : on envoie une par une pour isoler celle qui pose problème, sans bloquer les autres.
-   for(const o of q){try{await ins('ops',toRow(o),'resolution=ignore-duplicates,return=minimal');o._s=1}
-    catch(e2){if(e2.net)throw e2;o._s=2;o._err=String(e2.message).slice(0,200);S.rej=(S.rej||0)+1}}}
   save0()}
+
+ // Saisies (ventes, dépenses, crédits, nouveaux clients et produits) : envoyées dès qu'il y a internet,
+ // même appli verrouillée ou code non retapé depuis 12 h, au nom de la personne qui les a faites sur cet appareil.
+ // Le serveur n'accepte que pour une personne déjà connectée sur cet appareil avec son code (moins de 30 jours).
+ const pendDelta=()=>{const d=new Map(),add=(id,q)=>d.set(id,(d.get(id)||0)+q);
+  for(const o of A.db.ops){if(o._s||o.void)continue;if(o.type==='vente')(o.items||[]).forEach(i=>add(i.pid,-i.qty));
+   if(o.type==='depense'&&o.restock)add(o.restock.pid,o.restock.qty);if(o.type==='ajust')add(o.pid,o.delta)}return d};
+ async function pushPending(){
+  const d=A.db;S.need=false;
+  // Les notes du journal (« Produit ajouté »…) sont écrites par le serveur lui-même : on ne les envoie pas.
+  d.ops.forEach(o=>{if(!o._s&&o.type==='info')o._s=1});
+  const newC=d.clients.filter(x=>x._new),newP=d.products.filter(x=>x._new);
+  const groups=new Map();for(const o of d.ops)if(!o._s){if(!groups.has(o.by))groups.set(o.by,[]);groups.get(o.by).push(o)}
+  const own=d.users.find(u=>u.role==='owner'&&u.pin);
+  // Nouveau produit : son stock de départ part comme une correction de stock, avant les ventes qui le concernent.
+  if(newP.length&&own){const pd=pendDelta();for(const p of newP){const st=(p.stock||0)-(pd.get(p.id)||0);
+   if(st&&!p._st0){const o={id:uid(),type:'ajust',at:Date.now(),by:own.id,pid:p.id,name:p.name,delta:st};p._st0=1;if(!groups.has(own.id))groups.set(own.id,[]);groups.get(own.id).unshift(o);d.ops.push(o)}}}
+  if((newC.length||newP.length)&&!groups.size){const u=A.me||own||d.users.find(x=>x.pin);if(u)groups.set(u.id,[])}
+  const ownerFirst=[...groups.keys()].sort((a,b)=>(user(b)?.role==='owner')-(user(a)?.role==='owner'));
+  for(const mid of ownerFirst){const ops=groups.get(mid),isOwn=user(mid)?.role==='owner';
+   for(let i=0;i<Math.max(ops.length,1);i+=500){const chunk=ops.slice(i,i+500);
+    const cs=d.clients.filter(x=>x._new),ps=isOwn?d.products.filter(x=>x._new):[];
+    const r=await rpc('push_pending',{member:mid,p:{clients:cs.map(x=>({id:x.id,name:x.name,phone:x.phone||null})),products:ps.map(x=>({id:x.id,name:x.name,price:x.price||0,cost:x.cost||0,alert:x.alert||0})),ops:chunk.map(toRow)}});
+    if(!r.ok){if(r.need_pin)S.need=true;break}
+    cs.forEach(x=>{delete x._new;x._h=ch(x)});ps.forEach(x=>{delete x._new;delete x._st0;x._h=ph(x)});
+    const done=new Set(r.done||[]),rej=new Map((r.rejected||[]).map(x=>[x.id,x.error]));
+    chunk.forEach(o=>{if(done.has(o.id))o._s=1;else if(rej.has(o.id)){o._s=2;o._err=String(rej.get(o.id)).slice(0,200);S.rej=(S.rej||0)+1}});
+    save0()}}}
  const save0=()=>{try{const s=JSON.stringify(A.db);localStorage.setItem(KEY,s);IDB.set(KEY,s)}catch(e){}};
 
  // L'appareil est-il encore ouvert côté serveur (12 h après le code) ?
@@ -154,9 +168,11 @@ function SamaCloud(A){
 
  async function sync(){
   if(A.db&&A.db.cloud&&A.db.cloud.mig){migrate(null);return}
-  if(!on()||!A.me||S.busy)return;S.busy=true;S.st='sync';paint();
-  try{if(!await unlocked()){S.st='locked';return}
-   const before=JSON.stringify(A.db);await push();await pull();S.st='ok';S.last=Date.now();
+  if(!on()||S.busy)return;S.busy=true;if(A.me){S.st='sync';paint()}
+  try{const before=JSON.stringify(A.db);await pushPending();
+   if(!A.me){if(A.db.cloud.bye&&!pending()&&!A.db.clients.some(x=>x._new)&&!A.db.products.some(x=>x._new)){S.busy=false;A.forget();return}S.st=S.need?'locked':'ok';return}
+   if(!await unlocked()){S.st='locked';if(JSON.stringify(A.db)!==before)rerender();return}
+   await push();await pull();S.st=S.need?'locked':'ok';S.last=Date.now();
    if(S.rej){toast(`${S.rej} opération(s) refusée(s) par le serveur (abonnement terminé ?).`);S.rej=0}
    if(JSON.stringify(A.db)!==before){save0();rerender()}}
   catch(e){S.st=e.net?'off':e.locked?'locked':'err';S.msg=e.message}
@@ -165,11 +181,11 @@ function SamaCloud(A){
  function rerender(){if(!A.me)return;A.me=user(A.me.id)||null;if(!A.me){render();return}if($('#modal').innerHTML)return;const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;const y=scrollY;render();scrollTo(0,y)}
  function paint(){const el=document.getElementById('cloudst');if(el)el.outerHTML=badge()}
  function badge(){if(!on())return'';const n=pending();
-  const [cls,txt]=S.st==='locked'?['warn','Retapez votre code pour envoyer']:S.st==='off'?['warn',n?`${n} en attente d’internet`:'Hors ligne']:S.st==='err'?['warn','Envoi en pause']:S.st==='sync'?['','Envoi…']:n?['',`${n} à envoyer`]:['ok','En ligne · à jour'];
+  const [cls,txt]=S.st==='locked'?['warn','Retapez votre code pour recevoir']:S.st==='off'?['warn',n?`${n} en attente d’internet`:'Hors ligne']:S.st==='err'?['warn','Envoi en pause']:S.st==='sync'?['','Envoi…']:n?['',`${n} à envoyer`]:['ok','En ligne · à jour'];
   return `<button type="button" id="cloudst" class="cloudst ${cls}" data-act="cloudSt" aria-live="polite">${ic('cloud',16)} ${esc(txt)}</button>`}
 
  let kt=null;
- const kick=(d=1500)=>{if(!A.me||!(on()||A.db?.cloud?.mig))return;clearTimeout(kt);kt=setTimeout(sync,d)};
+ const kick=(d=1500)=>{if(!(on()||(A.me&&A.db?.cloud?.mig)))return;clearTimeout(kt);kt=setTimeout(sync,d)};
  setInterval(()=>kick(0),30e3);addEventListener('online',()=>kick(0));
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')kick(0)});
 
@@ -210,8 +226,8 @@ function SamaCloud(A){
   catch(e){return {ok:false,error:e.net?'Cette action demande internet.':e.message}}}
  // Déconnexion : tout est envoyé, puis la copie du téléphone est effacée (les données restent en ligne).
  async function leave(){if(!on()||!A.me)return true;
-  try{if(await unlocked())await push()}catch(e){}
-  if(pending()>0)return false;
+  try{await pushPending();if(await unlocked())await push()}catch(e){}
+  if(pending()>0||A.db.clients.some(x=>x._new)||A.db.products.some(x=>x._new)){A.db.cloud.bye=1;save0();return false}
   try{await rpc('lock')}catch(e){}return true}
 
 

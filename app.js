@@ -345,12 +345,12 @@ function recordPayment(plan,months,provider,ref){const s=sub(),now=Date.now(),am
  s.payments.push({id:uid(),at:now,plan,months,provider,amount,ref});log('info',{text:`Abonnement payé : ${PLANS[plan].label}, ${months} mois (${PAY[provider]||provider})`});save()}
 
 // ---------- Session ----------
-function login(u){me=u;ss.set(SKEY,JSON.stringify({id:u.id,exp:Date.now()+12*3600e3}));ls.set(PKEY,u.phone);auth={step:null};lastRoute='';if(location.hash!=='#vente')history.replaceState(null,'','#vente');render();Cloud.kick(300)}
+function login(u){me=u;if(db&&db.cloud&&db.cloud.bye){delete db.cloud.bye;save()}ss.set(SKEY,JSON.stringify({id:u.id,exp:Date.now()+12*3600e3}));ls.set(PKEY,u.phone);auth={step:null};lastRoute='';if(location.hash!=='#vente')history.replaceState(null,'','#vente');render();Cloud.kick(300)}
 function lockApp(){me=null;ss.del(SKEY);auth={step:null};closeModal();render()}
 // En ligne : tout est envoyé, puis la copie de travail est effacée du téléphone (les données restent sur le serveur).
 async function logout(){if(!Cloud.on()||!me){lockApp();return}
  toast('Envoi des dernières saisies…');const ok=await Cloud.leave();
- if(!ok){lockApp();modal('Déconnexion',`<p>${Cloud.pending()} saisie(s) n’ont pas encore pu être envoyées (pas d’internet). Elles restent sur ce téléphone et partiront à la prochaine connexion.</p><button class="btn pri wide" data-act="close">OK</button>`);return}
+ if(!ok){lockApp();modal('Déconnexion',`<p>${Cloud.pending()} saisie(s) n’ont pas encore pu être envoyées (pas d’internet). Elles partiront toutes seules dès que le téléphone aura internet, puis la boutique sera effacée de ce téléphone.</p><button class="btn pri wide" data-act="close">OK</button>`);return}
  forget();toast('Déconnecté. Vos données restent en ligne.')}
 function forget(){ls.del(KEY);ls.del(PKEY);db=null;me=null;ss.del(SKEY);ob={step:1};auth={step:null};closeModal();history.replaceState(null,'',location.pathname);render()}
 try{const s=JSON.parse(ss.get(SKEY));const u=db&&s&&s.exp>Date.now()&&user(s.id);if(u&&u.active&&u.pin)me=u}catch(e){}
@@ -954,7 +954,8 @@ addEventListener('hashchange',()=>{if(me){closeModal();render()}});
 // Données modifiées dans un autre onglet : on recharge pour ne pas écraser son travail.
 addEventListener('storage',e=>{if(e.key!==KEY)return;if(!e.newValue){location.reload();return}try{db=JSON.parse(e.newValue)}catch(_){return}if(me)me=user(me.id)||null;closeModal();render()});
 
-if(CLOUD)Cloud=SamaCloud({get db(){return db},set db(v){db=v},get me(){return me},set me(v){me=v},cleanData,setUserPin,checkPin,save,uid,toast,render,ic,esc,$,KEY,IDB,user});
+if(CLOUD)Cloud=SamaCloud({get db(){return db},set db(v){db=v},get me(){return me},set me(v){me=v},cleanData,setUserPin,checkPin,save,uid,toast,render,ic,esc,$,KEY,IDB,user,forget});
+Cloud.kick(2500);
 render();
 // Copie IndexedDB : reprise si localStorage est vide, abîmé ou plus ancien ; sinon création de la copie.
 IDB.get(KEY).then(s=>{let d=null;try{d=s&&JSON.parse(s)}catch(e){}
