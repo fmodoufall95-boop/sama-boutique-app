@@ -102,6 +102,8 @@ function SamaCloud(A){
   for(const r of ops){let o;try{o=clean(fromOp(r));o._s=1}catch(e){bad++;continue}
    const i=idx.get(r.id);if(i!==undefined){const old=A.db.ops[i];if(old.cogs!=null&&o.cogs==null)o.cogs=old.cogs;A.db.ops[i]=o}else{idx.set(o.id,A.db.ops.length);A.db.ops.push(o)}
    c.to=r.received_at>(c.to||'')?r.received_at:c.to}
+  // Vendeur : on retire de son téléphone ce que le serveur ne lui montre plus (même règle que la politique « opérations: lecture »).
+  if(!own){const me=A.me&&A.me.id,old=Date.now()-7*864e5;A.db.ops=A.db.ops.filter(o=>o._s!==1||o.by===me||(['vente','depense','remb','ajust'].includes(o.type)&&(!!o.client||o.at>old)))}
   A.db.ops.sort((a,b)=>a.at-b.at||(a.id<b.id?-1:1));
   restock();S.bad=bad}
 
@@ -143,6 +145,8 @@ function SamaCloud(A){
   const d=A.db;S.need=false;
   // Les notes du journal (« Produit ajouté »…) sont écrites par le serveur lui-même : on ne les envoie pas.
   d.ops.forEach(o=>{if(!o._s&&o.type==='info')o._s=1});
+  // Réparation (0.1.17 à 0.1.19) : un client créé depuis « Nouveau crédit » ou la vente n'était pas envoyé, et ses crédits étaient refusés.
+  d.ops.forEach(o=>{if(o._s===2&&/sans client/.test(o._err||'')){const c=d.clients.find(x=>x.id===o.client);if(c){c._new=1;delete o._s;delete o._err}}});
   const newC=d.clients.filter(x=>x._new),newP=d.products.filter(x=>x._new);
   const groups=new Map();for(const o of d.ops)if(!o._s){if(!groups.has(o.by))groups.set(o.by,[]);groups.get(o.by).push(o)}
   const own=d.users.find(u=>u.role==='owner'&&u.pin);
@@ -172,7 +176,7 @@ function SamaCloud(A){
   try{const before=JSON.stringify(A.db);await pushPending();
    if(!A.me){if(A.db.cloud.bye&&!pending()&&!A.db.clients.some(x=>x._new)&&!A.db.products.some(x=>x._new)){S.busy=false;A.forget();return}S.st=S.need?'locked':'ok';return}
    if(!await unlocked()){S.st='locked';if(JSON.stringify(A.db)!==before)rerender();return}
-   await push();await pull();S.st=S.need?'locked':'ok';S.last=Date.now();
+   await push();await pull();S.st=S.need?'locked':'ok';S.last=Date.now();if(S.last-(A.db.cloud.at||0)>3e5)A.db.cloud.at=S.last;
    if(S.rej){toast(`${S.rej} opération(s) refusée(s) par le serveur (abonnement terminé ?).`);S.rej=0}
    if(JSON.stringify(A.db)!==before){save0();rerender()}}
   catch(e){S.st=e.net?'off':e.locked?'locked':'err';S.msg=e.message}

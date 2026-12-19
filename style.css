@@ -196,3 +196,4 @@ textarea{width:100%;border:1px solid var(--line);border-radius:14px;padding:10px
 .cloudst.ok{color:#1d5440;border-color:#cfe3d6;background:#f1f8f3}
 .cloudst.warn{color:#8a4b00;border-color:#f0d2a8;background:#fff6ea}
 @media(max-width:800px){.cloudst{padding:5px 9px;font-size:12px;margin-right:4px}}
+.warnbox{display:flex;gap:10px;align-items:flex-start;background:var(--warn);color:var(--ink);border-left:4px solid var(--red);border-radius:10px;padding:10px 12px;margin:-4px 0 12px;font-size:15px;line-height:1.4}.warnbox svg{color:var(--red);flex:none;margin-top:2px}

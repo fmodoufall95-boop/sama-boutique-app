@@ -306,6 +306,12 @@ function voidOp(o){
  if(o.type==='depense'&&o.restock){const p=prod(o.restock.pid);if(p)p.stock-=o.restock.qty}
  if(o.type==='ajust'){const p=prod(o.pid);if(p)p.stock-=o.delta}
 }
+// Ce qu'un vendeur voit : ventes, dépenses, remboursements et corrections de stock de toute l'équipe sur 7 jours,
+// les crédits jusqu'à leur remboursement, et toujours ses propres saisies. Le reste (caisse du propriétaire, journal) lui est caché.
+// Même règle sur le serveur (politique « opérations: lecture »).
+const SEE_DAYS=7;
+function seeOp(o){return isOwner()||o.by===me.id||(['vente','depense','remb','ajust'].includes(o.type)&&(!!o.client||o.at>Date.now()-SEE_DAYS*DAY))}
+function cashToday(){const td=today();let c=0;for(const o of live()){if(o.pay!=='especes'||dkey(o.at)!==td)continue;if(o.type==='vente'||o.type==='remb')c+=o.amount;if(o.type==='depense')c-=o.amount}return c}
 function cash(){let c=db.shop.cashStart||0;for(const o of live()){if(o.type==='caisse'){c+=o.delta;continue}if(o.pay!=='especes')continue;if(o.type==='vente'||o.type==='remb')c+=o.amount;if(o.type==='depense')c-=o.amount}return c}
 function owed(cid){let s=0;for(const o of live()){if(o.client!==cid)continue;if(o.type==='vente'&&o.pay==='credit')s+=o.amount;if(o.type==='remb')s-=o.amount}return s}
 const totalOwed=()=>sum(db.clients,c=>Math.max(0,owed(c.id)));
@@ -323,6 +329,17 @@ function creditLines(cid){
 const dDay=k=>new Date(k+'T12:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'});
 const atOf=k=>!k||k===today()?Date.now():new Date(k+'T12:00').getTime();
 function clientDue(cid){const l=creditLines(cid).cr.filter(c=>c.rest>0);const d=l.filter(c=>c.o.due).map(c=>c.o.due).sort()[0]||'';return{due:d,late:l.some(c=>c.late),lateAmt:sum(l.filter(c=>c.late),'rest')}}
+// Alerte avant un nouveau crédit : ce que le client doit déjà, et depuis quand les données n'ont pas été mises à jour.
+function lastSeen(){if(!Cloud.on())return 0;return Math.max(Cloud.S.last||0,db.cloud?.at||0)}
+function agoTxt(ms){const m=Math.round(ms/6e4);return m<60?`${m} min`:m<2880?`${Math.round(m/60)} h`:`${Math.round(m/1440)} jours`}
+function debtWarn(cid){if(!cid||cid==='new'||!client(cid))return '';const d=owed(cid),L=[];
+ if(d>0){const{cr}=creditLines(cid),open=cr.filter(c=>c.rest>0),last=open[open.length-1],q=clientDue(cid);
+  L.push(`<b>${esc(client(cid).name)} doit déjà ${fmt(d)}.</b>`);
+  if(q.late)L.push(`Dont ${fmt(q.lateAmt)} en retard.`);
+  if(last)L.push(`Dernier crédit : ${esc(day(last.o.at))}, par ${esc(user(last.o.by)?.name||'—')}.`)}
+ const ls=lastSeen(),age=Date.now()-ls;
+ if(Cloud.on()&&age>15*6e4)L.push(ls?`Pas d’internet depuis ${agoTxt(age)} : un autre vendeur a pu lui faire crédit entre-temps.`:'Pas encore de mise à jour avec internet : un autre vendeur a pu lui faire crédit.');
+ return L.length?`<div class="warnbox" role="alert">${ic('alert',20)}<div>${L.join('<br>')}</div></div>`:''}
 function periodStart(p){const d=new Date();d.setHours(0,0,0,0);if(p==='7j')d.setDate(d.getDate()-6);if(p==='mois')d.setDate(1);return d.getTime()}
 
 function sub(){const s=db.shop.sub||(db.shop.sub={plan:'petite',trialEnd:(db.shop.created||Date.now())+TRIAL_DAYS*DAY,paidUntil:0,payments:[]});
@@ -503,13 +520,13 @@ function cartItems(){return Object.entries(S.cart).filter(([,q])=>q>0).map(([pid
 function saleTotal(){return sum(cartItems(),i=>i.qty*i.price)+num($('#sx')?.value)}
 function drawCart(){const it=cartItems();$('#scart').innerHTML=it.map(i=>`<div class="row"><div class="grow"><b>${esc(i.name)}</b><small class="mute">${fmt(i.price)} × ${i.qty}</small></div><div class="qty"><button type="button" data-act="cq" data-id="${i.pid}" data-d="-1" aria-label="Enlever un">${ic('minus',18)}</button><span>${i.qty}</span><button type="button" data-act="cq" data-id="${i.pid}" data-d="1" aria-label="Ajouter un">${ic('plus',18)}</button></div><b class="amt">${fmt(i.qty*i.price)}</b></div>`).join('');$('#stot').textContent=fmt(saleTotal())}
 function drawClientPick(){const el=$('#scl');{const r=$('#srest');if(r)r.textContent=fmt(Math.max(0,saleTotal()-num($('#sav')?.value)))}if(S.pay!=='credit'){el.innerHTML='';return}
- el.innerHTML=`<div class="field"><label for="scs">${t('Quel client ?')}</label><select id="scs"><option value="">${t('Choisir…')}</option>${db.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${fmt(owed(c.id))}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div><div id="scn" hidden><div class="grid2"><div class="field"><label for="scnn">${t('Nom du client')}</label><input id="scnn" maxlength="40"></div><div class="field"><label for="scnp">${t('Téléphone (facultatif)')}</label><input id="scnp" inputmode="tel"></div></div></div><div class="grid2"><div class="field"><label for="sav">${t('Avance payée maintenant')} (${t('Espèces')})</label><input id="sav" inputmode="numeric" placeholder="0"></div><div class="field"><label for="sdue">${t('À rembourser le')}</label><input id="sdue" type="date" min="${today()}"></div></div><div class="total" style="margin-top:0"><span>${t('Reste à payer')}</span><b id="srest">${fmt(saleTotal())}</b></div>`}
+ el.innerHTML=`<div class="field"><label for="scs">${t('Quel client ?')}</label><select id="scs"><option value="">${t('Choisir…')}</option>${db.clients.map(c=>`<option value="${c.id}">${esc(c.name)} — ${fmt(owed(c.id))}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div><div id="scw"></div><div id="scn" hidden><div class="grid2"><div class="field"><label for="scnn">${t('Nom du client')}</label><input id="scnn" maxlength="40"></div><div class="field"><label for="scnp">${t('Téléphone (facultatif)')}</label><input id="scnp" inputmode="tel"></div></div></div><div class="grid2"><div class="field"><label for="sav">${t('Avance payée maintenant')} (${t('Espèces')})</label><input id="sav" inputmode="numeric" placeholder="0"></div><div class="field"><label for="sdue">${t('À rembourser le')}</label><input id="sdue" type="date" min="${today()}"></div></div><div class="total" style="margin-top:0"><span>${t('Reste à payer')}</span><b id="srest">${fmt(saleTotal())}</b></div>`}
 function saleOk(){
  const items=cartItems(),extra=num($('#sx').value),err=$('#serr');
  if(!items.length&&!extra){err.textContent='Ajoutez un produit ou tapez un montant.';return}
  let cid=null;
  if(S.pay==='credit'){const v=$('#scs').value;
-  if(v==='new'){const n=$('#scnn').value.trim();if(!n){err.textContent='Tapez le nom du client.';return}const ph=$('#scnp').value.trim();if(ph&&!normPhone(ph)){err.textContent=phErr();return}const c={id:uid(),name:n,phone:ph?normPhone(ph):''};db.clients.push(c);cid=c.id}
+  if(v==='new'){const n=$('#scnn').value.trim();if(!n){err.textContent='Tapez le nom du client.';return}const ph=$('#scnp').value.trim();if(ph&&!normPhone(ph)){err.textContent=phErr();return}const c={id:uid(),name:n,phone:ph?normPhone(ph):''};if(Cloud.on())c._new=1;db.clients.push(c);cid=c.id}
   else if(v)cid=v;else{err.textContent='Choisissez le client qui prend à crédit.';return}}
  const total=sum(items,i=>i.qty*i.price)+extra,av=S.pay==='credit'?num($('#sav').value):0;
  if(av&&av>=total){err.textContent='L’avance couvre tout : choisissez « Espèces ».';return}
@@ -553,7 +570,7 @@ function openExpense(){
 function drawRestock(){$('#erst').innerHTML=E.cat===CATS[0]&&db.products.length?`<div class="grid2"><div class="field"><label for="erp">Produit reçu (facultatif)</label><select id="erp"><option value="">—</option>${db.products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div class="field"><label for="erq">Quantité reçue</label><input id="erq" inputmode="numeric" placeholder="0"></div></div><p class="note">Le stock du produit augmente de cette quantité.</p>`:''}
 function expOk(){
  const amount=num($('#ea').value),err=$('#eerr');if(!amount){err.textContent='Tapez le montant dépensé.';return}
- if(E.pay==='especes'&&amount>cash()){err.textContent=`Il n’y a que ${fmt(cash())} en caisse.`;return}
+ if(isOwner()&&E.pay==='especes'&&amount>cash()){err.textContent=`Il n’y a que ${fmt(cash())} en caisse.`;return}
  let restock=null;const pid=$('#erp')?.value;if(pid){const q=num($('#erq').value);if(!q){err.textContent='Tapez la quantité reçue.';return}restock={pid,qty:q,name:prod(pid).name}}
  addExpense({amount,cat:E.cat,note:$('#en').value.trim(),pay:E.pay,restock},me.id);save();closeModal();render();toast(`${t('Dépense enregistrée')} : ${fmt(amount)}`);
 }
@@ -565,7 +582,7 @@ function openRepay(cid){const c=client(cid),d=owed(cid);R={cid,pay:'especes'};
 function repOk(){const a=num($('#ra').value),d=owed(R.cid);if(!a){$('#rerr').textContent='Tapez le montant reçu.';return}if(a>d){$('#rerr').textContent=`Le client ne doit que ${fmt(d)}.`;return}const rd=$('#rd').value||today();if(rd>today()){$('#rerr').textContent='La date ne peut pas être dans le futur.';return}addRepay({client:R.cid,amount:a,pay:R.pay},me.id,atOf(rd));save();closeModal();render();toast(`Remboursement enregistré : ${fmt(a)}`)}
 let CR={};
 function openCredit(cid){CR={pay:'especes'};const td=today();
- modal(t('Nouveau crédit'),`<div class="field"><label for="ccs">${t('Client')}</label><select id="ccs">${cid?'':`<option value="">${t('Choisir…')}</option>`}${db.clients.map(c=>`<option value="${c.id}"${c.id===cid?' selected':''}>${esc(c.name)}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div>
+ modal(t('Nouveau crédit'),`<div class="field"><label for="ccs">${t('Client')}</label><select id="ccs">${cid?'':`<option value="">${t('Choisir…')}</option>`}${db.clients.map(c=>`<option value="${c.id}"${c.id===cid?' selected':''}>${esc(c.name)}</option>`).join('')}<option value="new">+ ${t('Nouveau client')}</option></select></div><div id="ccw">${debtWarn(cid)}</div>
  <div id="ccn" hidden><div class="grid2"><div class="field"><label for="ccnn">${t('Nom du client')}</label><input id="ccnn" maxlength="40"></div><div class="field"><label for="ccnp">${t('Téléphone (facultatif)')}</label><input id="ccnp" inputmode="tel" placeholder="${phEx()}"></div></div></div>
  <div class="field"><label for="cca">${t('Montant du crédit')}</label><input id="cca" class="bignum" inputmode="numeric" placeholder="0" autocomplete="off"></div>
  <div class="field"><label for="cco">${t('Pour quoi ? (facultatif)')}</label><input id="cco" maxlength="60" placeholder="Ex. riz, huile, sucre"></div>
@@ -584,7 +601,7 @@ function creditOk(){const err=$('#ccerr'),E2=m=>{err.textContent=m};
  const d=$('#ccd').value||today();if(d>today())return E2('La date du crédit ne peut pas être dans le futur.');
  const due=$('#ccr').value||'';if(due&&due<d)return E2('La date de remboursement doit être après la date du crédit.');
  const av=num($('#ccv').value);if(av>=amount)return E2('L’avance couvre tout le montant : ce n’est pas un crédit.');
- if(cid==='new'){const c={id:uid(),name:nn,phone:np?normPhone(np):''};db.clients.push(c);cid=c.id}
+ if(cid==='new'){const c={id:uid(),name:nn,phone:np?normPhone(np):''};if(Cloud.on())c._new=1;db.clients.push(c);cid=c.id}
  const at=atOf(d);const o=addSale({items:[],extra:amount,pay:'credit',client:cid,note:$('#cco').value.trim(),due},me.id,at);
  if(av){o.avance=av;addRepay({client:cid,amount:av,pay:CR.pay,sale:o.id},me.id,at+1)}
  save();closeModal();render();toast(`${t('Crédit enregistré')} : ${fmt(amount-av)} ${t('à recevoir')}`)}
@@ -673,10 +690,10 @@ vente(){
  const td=today(),ops=live(),sales=ops.filter(o=>o.type==='vente'&&dkey(o.at)===td);
  const by=k=>sum(sales.filter(o=>o.pay===k),'amount');
  const low=db.products.filter(p=>p.stock<=p.alert);
- const feed=db.ops.filter(o=>!feedMine||o.by===me.id).slice(-5).reverse();
+ const feed=db.ops.filter(o=>seeOp(o)&&(!feedMine||o.by===me.id)).slice(-5).reverse();
  const bkOld=!Cloud.on()&&isOwner()&&db.ops.length>=20&&Date.now()-(db.shop.lastBackup||db.shop.created||0)>7*DAY;
  return `${subBanner()}${bkOld?`<div class="card alert sec0"><b>${ic('alert',18)} Vos données sont seulement sur ce téléphone.</b> Faites une sauvegarde chaque semaine. <a class="btn sm pri" href="#compte">Sauvegarder</a></div>`:''}<div class="big2"><button class="bigbtn sell" data-act="sale">${ic('receipt',44)} ${t('J’ai vendu')}</button><button class="bigbtn spend" data-act="expense">${ic('out',44)} ${t('J’ai dépensé')}</button></div>
- <div class="stats"><div class="stat dark">${ic('cash',28)}<span class="sl">${t('Espèces en caisse')}</span><b>${fmt(cash())}</b>${isOwner()?`<div class="chips" style="margin-top:10px"><button class="chip" data-act="caisse" data-v="comptage">${t('Compter')}</button><button class="chip" data-act="caisse" data-v="retrait">${t('Retirer')}</button><button class="chip" data-act="caisse" data-v="apport">${t('Ajouter')}</button></div>`:''}</div>
+ <div class="stats"><div class="stat dark">${ic('cash',28)}<span class="sl">${isOwner()?t('Espèces en caisse'):t('Espèces reçues aujourd’hui')}</span><b>${fmt(isOwner()?cash():cashToday())}</b>${isOwner()?`<div class="chips" style="margin-top:10px"><button class="chip" data-act="caisse" data-v="comptage">${t('Compter')}</button><button class="chip" data-act="caisse" data-v="retrait">${t('Retirer')}</button><button class="chip" data-act="caisse" data-v="apport">${t('Ajouter')}</button></div>`:''}</div>
  <div class="stat">${ic('receipt',28)}<span class="sl">${t('Ventes du jour')}</span><b>${fmt(sum(sales,'amount'))}</b><small><i class="dot" style="background:${PAYC.wave}"></i> ${fmt(by('wave'))} &nbsp; <i class="dot" style="background:${PAYC.om}"></i> ${fmt(by('om'))}</small></div>
  <a class="stat" href="#credits">${ic('credit',28)}<span class="sl">${t('Crédits à recevoir')}</span><b>${fmt(totalOwed())}</b></a></div>
  ${low.length?`<a class="card alert sec" href="#produits" style="display:block;color:inherit;text-decoration:none"><b>${ic('alert',18)} ${t('Stock bas')} :</b> ${low.map(p=>`${esc(p.name)} (${p.stock})`).join(', ')}</a>`:''}
@@ -686,12 +703,12 @@ vente(){
 },
 operations(){
  const F=tl({all:'Tout',vente:'Ventes',depense:'Dépenses',remb:'Remboursements'});
- const list=db.ops.filter(o=>opFilter==='all'||o.type===opFilter).slice().reverse().slice(0,300);
+ const list=db.ops.filter(o=>seeOp(o)&&(opFilter==='all'||o.type===opFilter)).slice().reverse().slice(0,300);
  let last='',html='';const td=today(),y=dkey(Date.now()-864e5);
  for(const o of list){const k=dkey(o.at);if(k!==last){last=k;html+=`<div class="dayh">${k===td?t('Aujourd’hui'):k===y?t('Hier'):new Date(o.at).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</div>`}html+=opRow(o,true)}
  return `<div class="head"><div><h1>${t('Opérations')}</h1></div></div>
  <div class="chips" style="margin-bottom:12px">${Object.entries(F).map(([k,l])=>`<button class="chip${opFilter===k?' on':''}" data-act="opf" data-v="${k}">${l}</button>`).join('')}</div>
- <div class="card feed">${html||'<p class="mute">Aucune opération.</p>'}</div>${isOwner()?'<p class="note sec">Seul le propriétaire peut annuler une opération, avec son code. L’opération reste visible, barrée.</p>':''}`;
+ <div class="card feed">${html||'<p class="mute">Aucune opération.</p>'}</div>${isOwner()?'<p class="note sec">Seul le propriétaire peut annuler une opération, avec son code. L’opération reste visible, barrée.</p>':`<p class="note sec">${t('Vous voyez les ventes et dépenses de toute l’équipe des 7 derniers jours, et tous les crédits pas encore remboursés.')}</p>`}`;
 },
 credits(){
  const list=db.clients.map(c=>({...c,d:owed(c.id),...clientDue(c.id)})).sort((a,b)=>(b.late-a.late)||(b.d-a.d));
@@ -942,7 +959,7 @@ document.addEventListener('input',e=>{
  if(e.target.id==='sx')$('#stot').textContent=fmt(saleTotal());
  if(e.target.id==='pq'){const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#plist .item').forEach(r=>r.hidden=!!q&&!r.dataset.name.includes(q))}
 });
-document.addEventListener('change',e=>{if(e.target.id==='scs')$('#scn').hidden=e.target.value!=='new';if(e.target.id==='ccs')$('#ccn').hidden=e.target.value!=='new';if(e.target.id==='ccd'){$('#ccr').min=e.target.value||today()}});
+document.addEventListener('change',e=>{if(e.target.id==='scs'){$('#scn').hidden=e.target.value!=='new';$('#scw').innerHTML=debtWarn(e.target.value)}if(e.target.id==='ccs'){$('#ccn').hidden=e.target.value!=='new';$('#ccw').innerHTML=debtWarn(e.target.value)}if(e.target.id==='ccd'){$('#ccr').min=e.target.value||today()}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&$('#modal').innerHTML){closeModal();return}
  if(!curPin()||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName))return;
