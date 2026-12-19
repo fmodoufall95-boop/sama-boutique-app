@@ -44,7 +44,7 @@ function SamaCloud(A){
 
  // ---------- État ----------
  const S={st:'ok',busy:false,last:0,msg:'',rej:0,bad:0};
- const on=()=>!!(CLOUD&&A.db&&A.db.cloud&&!A.db.demo);
+ const on=()=>!!(CLOUD&&A.db&&A.db.cloud&&!A.db.cloud.mig&&!A.db.demo);
  const C=()=>A.db.cloud;
  const pending=()=>on()?A.db.ops.filter(o=>!o._s&&o.type!=='info').length:0;
  const mine=o=>!o._s&&o.type!=='info'&&o.by===A.me?.id;
@@ -153,6 +153,7 @@ function SamaCloud(A){
   return r.some(d=>!d.revoked&&ms(d.unlocked_until)>Date.now()+60e3)}
 
  async function sync(){
+  if(A.db&&A.db.cloud&&A.db.cloud.mig){migrate(null);return}
   if(!on()||!A.me||S.busy)return;S.busy=true;S.st='sync';paint();
   try{if(!await unlocked()){S.st='locked';return}
    const before=JSON.stringify(A.db);await push();await pull();S.st='ok';S.last=Date.now();
@@ -168,7 +169,7 @@ function SamaCloud(A){
   return `<button type="button" id="cloudst" class="cloudst ${cls}" data-act="cloudSt" aria-live="polite">${ic('cloud',16)} ${esc(txt)}</button>`}
 
  let kt=null;
- const kick=(d=1500)=>{if(!on()||!A.me)return;clearTimeout(kt);kt=setTimeout(sync,d)};
+ const kick=(d=1500)=>{if(!A.me||!(on()||A.db?.cloud?.mig))return;clearTimeout(kt);kt=setTimeout(sync,d)};
  setInterval(()=>kick(0),30e3);addEventListener('online',()=>kick(0));
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')kick(0)});
 
@@ -213,5 +214,51 @@ function SamaCloud(A){
   if(pending()>0)return false;
   try{await rpc('lock')}catch(e){}return true}
 
- return {on,S,sync,kick,pull,push,badge,pending,login,activate,recover,create,call,reopen,leave,restock};
+
+ // ---------- Mise en ligne automatique d'une boutique créée avant la version en ligne ----------
+ // Déclenchée à la connexion du propriétaire (son code sert à créer son accès sur le serveur). Rien à faire pour lui :
+ // les codes de chacun et l'ancien code de secours restent valables. Reprise automatique si internet coupe.
+ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ function toUUIDs(d){const m=new Map(),f=id=>{if(id==null||id===''||UUID.test(id))return id;if(!m.has(id))m.set(id,uid());return m.get(id)};
+  d.users.forEach(u=>u.id=f(u.id));d.products.forEach(p=>p.id=f(p.id));d.clients.forEach(c=>c.id=f(c.id));
+  d.ops.forEach(o=>{o.id=f(o.id);o.by=f(o.by);if(o.voidBy)o.voidBy=f(o.voidBy);if(o.client)o.client=f(o.client);if(o.pid)o.pid=f(o.pid);if(o.sale)o.sale=f(o.sale);
+   if(Array.isArray(o.items))o.items.forEach(i=>i.pid=f(i.pid));if(o.restock&&o.restock.pid)o.restock.pid=f(o.restock.pid)});
+  try{const k='samaBoutique.session',x=JSON.parse(sessionStorage.getItem(k));if(x&&m.has(x.id)){x.id=m.get(x.id);sessionStorage.setItem(k,JSON.stringify(x))}}catch(e){}}
+ const impRow=o=>{const r=toRow(o);return {id:r.id,type:r.type,member_id:r.member_id,at:o.at,amount:r.amount,pay:r.pay,client_id:r.client_id,data:r.data,
+  void:!!o.void,void_by:o.voidBy||null,void_at:o.voidAt||null,cogs:o.type==='vente'?(o.cogs??(o.items||[]).reduce((s,i)=>s+(i.qty||0)*(i.cost||0),0)):0}};
+ let migBusy=false;
+ async function migrate(pin){
+  const d=A.db;if(!CLOUD||!d||d.demo||migBusy||A.me?.role!=='owner')return;
+  if(d.cloud&&!d.cloud.mig)return;
+  if(!d.cloud&&d.migNo&&Date.now()-d.migNo<864e5)return;
+  migBusy=true;
+  try{
+   if(!d.cloud){if(!pin)return;toUUIDs(d);d.cloud={shop:uid(),role:'owner',mig:{}};save0()}
+   const g=d.cloud.mig,o=A.me;
+   if(!g.shop){if(!pin)return;
+    const sub=d.shop.sub||{};
+    // Instantané : ce qui est envoyé ici arrive au serveur avec son état final ; ce qui sera saisi après partira normalement.
+    g.ops=d.ops.map(x=>x.id);g.prods=d.products.map(x=>x.id);g.clients=d.clients.map(x=>x.id);
+    const p={shop:{id:d.cloud.shop,name:d.shop.name,cc:d.shop.cc||'221',cash_start:Math.max(0,d.shop.cashStart||0),created:d.shop.created||Date.now(),trial_end:sub.trialEnd||null,agent:d.shop.agent||null},
+     owner:{id:o.id,name:o.name,phone:o.phone,rec:o.rec||null,rec_salt:o.recSalt||null},
+     members:d.users.filter(u=>u.role!=='owner').map(u=>({id:u.id,name:u.name,phone:u.phone,active:!!u.active,pin:u.pin||null,salt:u.salt||null})),
+     products:d.products.map(x=>({id:x.id,name:x.name,price:x.price||0,cost:x.cost||0,stock:x.stock||0,alert:x.alert||0})),
+     clients:d.clients.map(x=>({id:x.id,name:x.name,phone:x.phone||null}))};
+    let r;try{r=await rpc('import_shop',{p,pin})}catch(e){return}
+    if(!r.ok){if(r.taken){delete d.cloud;d.migNo=Date.now();save0();
+      if(!d.migNoShown){d.migNoShown=1;save0();toast('Votre numéro a déjà une boutique en ligne : celle-ci reste sur ce téléphone.')}}
+     return}
+    g.shop=1;g.sent=0;save0()}
+   const set=new Set(g.ops),list=d.ops.filter(x=>set.has(x.id));
+   try{for(let i=g.sent||0;i<list.length;i+=500){const r=await rpc('import_ops',{ops:list.slice(i,i+500).map(impRow)});if(!r.ok)throw new Error(r.error);g.sent=i+500;save0()}
+    await rpc('import_done')}catch(e){S.st=e.net?'off':'err';S.msg=e.message;return}
+   list.forEach(x=>{x._s=1});
+   const ps=new Set(g.prods),cs=new Set(g.clients);
+   d.products.forEach(x=>{if(!ps.has(x.id))x._new=1});d.clients.forEach(x=>{if(!cs.has(x.id))x._new=1});
+   delete d.cloud.mig;save0();S.st='ok';
+   toast('Votre boutique est maintenant enregistrée en ligne.')
+  }finally{migBusy=false}
+  if(on())await sync()}
+
+ return {on,S,migrate,sync,kick,pull,push,badge,pending,login,activate,recover,create,call,reopen,leave,restock};
 }

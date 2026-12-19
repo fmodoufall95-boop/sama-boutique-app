@@ -238,7 +238,7 @@ function save(){if(!db)return;db.rev=(db.rev||0)+1;const s=JSON.stringify(db);
  IDB.set(KEY,s);Cloud.kick()}
 let me=null;
 // Serveur en ligne (cloud.js) : branché à la fin du chargement ; avant cela, ou sans serveur configuré, rien ne part.
-let Cloud={on:()=>false,kick(){},badge:()=>'',pending:()=>0,S:{}};
+let Cloud={on:()=>false,kick(){},migrate(){},badge:()=>'',pending:()=>0,S:{}};
 
 // ---------- Données venues de l'extérieur (sauvegarde collée, plus tard serveur) ----------
 // Refuse tout ce qui pourrait injecter du code dans l'affichage : clés piégées, balises dans les champs non textuels,
@@ -449,7 +449,7 @@ const hello=u=>`<div class="hello"><div class="av">${u.name?esc(initial(u.name))
 function mountLogin(){
  if(CLOUD&&(!db||Cloud.on())){mountCloudLogin();return}
  const u=auth.uid&&user(auth.uid);if(!u)return;
- if(auth.step==='pin')setPin(async v=>{const e=await checkPin(u,v);if(e)return e;login(u)},auth.msg||'');
+ if(auth.step==='pin')setPin(async v=>{const e=await checkPin(u,v);if(e)return e;login(u);if(CLOUD&&u.role==='owner')Cloud.migrate(v)},auth.msg||'');
  if(auth.step==='act')setPin(async v=>{if((u.lockUntil||0)>Date.now())return lockMsg(u);if(v!==u.act)return fail(u);u.fails=0;save();auth.step='new1';render()});
  if(auth.step==='new1')setPin(async v=>{if(weak(v))return WEAK;auth.tmp=v;auth.step='new2';render()},auth.msg||'');
  if(auth.step==='new2')setPin(async v=>{if(v!==auth.tmp){auth.step='new1';auth.msg='Les deux codes sont différents. Recommencez.';render();return}await setUserPin(u,v);const rec=auth.recover;log('info',{text:rec?`${u.name} a changé son code (code de secours)`:`${u.name} a activé son accès`},u.id);const rc=rec?await setRecovery(u):null;save();login(u);if(rc)showRecovery(rc)});
