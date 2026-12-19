@@ -241,6 +241,8 @@ let me=null;
 // Refuse tout ce qui pourrait injecter du code dans l'affichage : clés piégées, balises dans les champs non textuels,
 // types inattendus, tailles démesurées. Les champs de texte libre (noms, notes) sont toujours échappés à l'affichage.
 const FREE_TXT=new Set(['name','note','text','label']),NUM_KEYS=new Set(['price','cost','stock','alert','qty','amount','extra','at','cashStart','created','trialEnd','paidUntil','delta','months','rev','v']);
+// Code du commercial qui a apporté la boutique (commission) : 2 à 12 lettres ou chiffres.
+const AGENT_RE=/^[A-Z0-9]{2,12}$/;
 function cleanData(d){let n=0;const bad=m=>{throw new Error(m)};
  const walk=(v,k,dp)=>{if(++n>3e6||dp>12)bad('trop grand');
   if(Array.isArray(v))return v.map(x=>walk(x,k,dp+1));
@@ -377,6 +379,7 @@ function viewOnboard(){
  <div class="field"><label for="o-name">Votre prénom</label><input id="o-name" required maxlength="30" value="${esc(ob.name||'')}" autocomplete="given-name"></div>
  <div class="field"><label for="o-cc">Pays de la boutique</label><select id="o-cc">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===(ob.cc||'221')?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div>
  <div class="field"><label for="o-phone">Votre numéro de téléphone</label><input id="o-phone" required inputmode="tel" autocomplete="tel" value="${esc(ob.phone?fmtPhone(ob.phone):'')}" placeholder="${phEx()}"></div>${PH_HINT}
+ <div class="field"><label for="o-agent">Code du commercial <span class="mute">(facultatif)</span></label><input id="o-agent" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(ob.agent||'')}" placeholder="Ex. AWA01"></div>
  <p class="err">${esc(ob.err||'')}</p><button class="btn pri wide">Continuer</button></form>
  <div class="demo">Pour découvrir l’application sans rien saisir : <button class="linkbtn" data-act="demo">ouvrir une boutique d’exemple</button><br>Changement de téléphone : <button class="linkbtn" data-act="restore">restaurer une sauvegarde</button></div>`;
  else f=`${st}<button class="linkbtn" data-act="obBack">${ic('back',18)} Retour</button><h2>${ob.step===2?'Choisissez votre code secret':'Tapez le code une 2e fois'}</h2><p class="mute">${ob.step===2?'6 chiffres faciles à retenir pour vous, difficiles à deviner pour les autres. Ne le donnez à personne.':'Pour être sûr qu’il n’y a pas d’erreur.'}</p>${pinHTML()}`;
@@ -390,7 +393,7 @@ function mountOnboard(){
 async function createShop(o,demo){
  const owner={id:uid(),name:o.name,phone:o.phone,role:'owner',active:true};
  await setUserPin(owner,o.pin);
- db={v:1,demo:!!demo,shop:{name:o.shop,cc:o.cc||'221',cashStart:demo?20000:0,created:Date.now()},users:[owner],products:[],clients:[],ops:[]};
+ db={v:1,demo:!!demo,shop:{name:o.shop,cc:o.cc||'221',cashStart:demo?20000:0,created:Date.now(),...(!demo&&o.agent?{agent:o.agent}:{})},users:[owner],products:[],clients:[],ops:[]};
  log('info',{text:'Boutique créée'},owner.id);
  if(demo){await seed(owner);db.shop.sub={plan:'petite',trialEnd:Date.now()+5*DAY,paidUntil:0,payments:[]}}
  const rc=demo?null:await setRecovery(owner);
@@ -711,6 +714,7 @@ compte(){
  return `<div class="head"><div><h1>Mon compte</h1><div class="mute">${esc(me.name)} · ${ROLE[me.role]} · ${fmtPhone(me.phone)}</div></div></div>
  <div class="card list"><div class="item" style="flex-wrap:wrap"><div class="ico">${ic('chat')}</div><div class="grow"><b>${t('Langue')}</b></div>${langSw()}</div><div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>${t('Mon code secret')}</b><small class="mute">6 chiffres. Ne le donnez à personne.</small></div><button class="btn sm" data-act="chgPin">Changer</button></div>
  ${isOwner()?`<div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>${t('Pays de la boutique')}</b><small class="mute">${esc((COUNTRIES.find(c=>c[0]===CC())||['',''])[1])} (+${CC()}) · numéros tapés sans « + »</small></div><button class="btn sm" data-act="country">${t('Changer de pays')}</button></div>`:''}
+ ${isOwner()&&db.shop.agent?`<div class="item"><div class="ico">${ic('users')}</div><div class="grow"><b>Code du commercial</b><small class="mute">${esc(db.shop.agent)} · la personne qui vous a présenté Sama Boutique</small></div></div>`:''}
  ${isOwner()?`<div class="item"><div class="ico">${ic('wallet')}</div><div class="grow"><b>Fonds de caisse au départ</b><small class="mute">Argent déjà dans la caisse avant la première vente : ${fmt(db.shop.cashStart)}</small></div><button class="btn sm" data-act="cashStart">Modifier</button></div>
  <div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Texte chiffré avec votre code, à garder ailleurs. ${db.shop.lastBackup?`Dernière : ${esc(day(db.shop.lastBackup))}.`:'Aucune sauvegarde pour l’instant.'} Données : ${Math.ceil(JSON.stringify(db).length/1024)} Ko.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>
  <div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>Code de secours</b><small class="mute">10 chiffres sur papier, si vous oubliez votre code secret.</small></div><button class="btn sm" data-act="newRec">Nouveau</button></div>`:''}
@@ -852,7 +856,7 @@ const ACT={
 };
 
 const FORMS={
- ob1:()=>{ob.cc=$('#o-cc').value;const shop=$('#o-shop').value.trim(),name=$('#o-name').value.trim(),phone=normPhone($('#o-phone').value,ob.cc);Object.assign(ob,{shop,name,phone:phone||'',err:''});if(!phone){ob.err=phErr();render();return}ob.step=2;render()},
+ ob1:()=>{ob.cc=$('#o-cc').value;const shop=$('#o-shop').value.trim(),name=$('#o-name').value.trim(),phone=normPhone($('#o-phone').value,ob.cc),agent=$('#o-agent').value.toUpperCase().replace(/[\s-]/g,'');Object.assign(ob,{shop,name,phone:phone||'',agent,err:''});if(!phone){ob.err=phErr();render();return}if(agent&&!AGENT_RE.test(agent)){ob.err='Code du commercial : 2 à 12 lettres ou chiffres, sans espace.';render();return}ob.step=2;render()},
  rec:async()=>{const u=user(auth.uid),v=$('#l-rec').value.replace(/\D/g,'');if((u.lockUntil||0)>Date.now()){auth.err=lockMsg(u);render();return}if(v.length!==10||await hashPin(v,u.recSalt)!==u.rec){auth.err=fail(u);render();return}u.fails=0;save();auth={step:'new1',uid:u.id,recover:true};render()},
  phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err=phErr();render();return}const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
  client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent=phErr();return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):''});save();closeModal();render();toast('Client enregistré.')},
