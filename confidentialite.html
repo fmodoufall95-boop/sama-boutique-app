@@ -26,26 +26,28 @@ li{margin:4px 0}
 <body>
 <main>
 <header><img src="icon.svg" alt=""><h1>Sama Boutique<br><span class="mute" style="font-size:1rem;font-weight:500">Confidentialité et suppression des données</span></h1></header>
-<p class="mute">En vigueur depuis le 18 décembre 2026.</p>
+<p class="mute">En vigueur depuis le 20 décembre 2026 (version 0.1.17).</p>
 
-<div class="card"><b>En bref :</b> toutes les données de votre boutique restent sur votre téléphone. Sama Boutique ne les envoie à aucun serveur, ne les vend pas et n’affiche pas de publicité.</div>
+<div class="card"><b>En bref :</b> les données de votre boutique sont gardées en ligne, sur le serveur de Sama Boutique, pour que vous les retrouviez sur n’importe quel téléphone avec votre numéro et votre code secret. Seuls les membres de votre boutique y ont accès. Elles ne sont ni vendues ni utilisées pour de la publicité.</div>
 
 <h2>1. Données enregistrées</h2>
 <ul>
-<li>La boutique : nom, pays, fonds de caisse.</li>
-<li>Les membres de l’équipe : nom, numéro de téléphone, rôle. Le code secret à 6 chiffres n’est jamais enregistré en clair : seule une empreinte (PBKDF2-SHA-256) est gardée.</li>
-<li>Les opérations : ventes, dépenses, mouvements de caisse, produits et stock.</li>
+<li>La boutique : nom, pays, fonds de caisse, code du commercial qui vous l’a présentée (facultatif), formule d’abonnement.</li>
+<li>Les membres de l’équipe : nom, numéro de téléphone, rôle. Le code secret à 6 chiffres n’est jamais enregistré en clair : le serveur garde une empreinte bcrypt, et chaque téléphone où la personne s’est connectée garde une empreinte PBKDF2-SHA-256 pour pouvoir l’ouvrir sans internet.</li>
+<li>Les opérations : ventes, dépenses, mouvements de caisse, produits, prix et stock, avec l’heure et le nom de la personne qui les a saisies.</li>
 <li>Les clients à crédit : nom, numéro de téléphone (facultatif), montants, dates et remboursements.</li>
-<li>Vos réglages : langue, voix activée ou non.</li>
+<li>Les appareils utilisés : un identifiant technique anonyme par appareil et l’heure de connexion. Une connexion depuis un nouvel appareil est notée dans les opérations de la boutique.</li>
+<li>Vos réglages (langue, voix) restent sur le téléphone.</li>
 </ul>
 
 <h2>2. Où sont ces données ?</h2>
-<p>Uniquement dans la mémoire du téléphone où l’application est installée. Elles ne sont transmises ni à l’éditeur de Sama Boutique, ni à des tiers. Aucune donnée de localisation, aucun contact du téléphone, aucune photo n’est lue.</p>
+<p><b>En ligne</b>, dans la base de données de Sama Boutique hébergée par <b>Supabase</b>, accessible uniquement en connexion chiffrée (HTTPS). Chaque boutique est séparée des autres : un membre ne voit que sa boutique, et seulement après avoir tapé son numéro et son code. Les prix d’achat et le bénéfice ne sont visibles que par le propriétaire.</p>
+<p><b>Sur le téléphone</b>, une copie de travail permet de vendre sans internet ; les saisies sont envoyées dès que le réseau revient. Cette copie est effacée quand vous appuyez sur « Se déconnecter ». Aucune donnée de localisation, aucun contact du téléphone, aucune photo n’est lue.</p>
+<p>Les boutiques créées avec une version antérieure à 0.1.17 restent enregistrées sur le téléphone seulement, comme avant.</p>
 
-<h2>3. Ce qui sort du téléphone, et seulement à votre demande</h2>
+<h2>3. Ce qui part ailleurs, et seulement à votre demande</h2>
 <ul>
 <li><b>Reçus et rappels WhatsApp :</b> quand vous appuyez sur « WhatsApp », le texte du reçu ou du rappel est passé à l’application WhatsApp, qui l’envoie au numéro choisi. WhatsApp applique alors sa propre politique de confidentialité.</li>
-<li><b>Sauvegarde :</b> le bouton « Copier » produit un texte <b>chiffré</b> (AES-256) avec le code secret du propriétaire ; c’est vous qui décidez où le garder. Sans ce code, il est illisible.</li>
 <li><b>Lecture à voix haute :</b> elle utilise le moteur de synthèse vocale du téléphone.</li>
 </ul>
 
@@ -53,22 +55,24 @@ li{margin:4px 0}
 <p>Notez seulement le nom et le numéro dont vous avez besoin pour suivre un crédit, avec l’accord de la personne.</p>
 
 <h2 id="suppression">5. Supprimer votre compte et vos données</h2>
-<p>Le compte Sama Boutique n’existe que sur votre téléphone. Pour le supprimer avec toutes ses données :</p>
+<p>Le propriétaire peut supprimer le compte et toute la boutique depuis l’application :</p>
 <ol>
 <li>Ouvrez Sama Boutique et connectez-vous en tant que propriétaire.</li>
 <li>Allez dans <b>Plus › Mon compte</b>.</li>
-<li>Appuyez sur <b>« Effacer toutes les données de ce téléphone »</b> et confirmez avec votre code.</li>
+<li>Appuyez sur <b>« Supprimer mon compte et la boutique »</b>, tapez le nom de la boutique puis votre code.</li>
 </ol>
-<p>Vous pouvez aussi désinstaller l’application, ou effacer ses données dans les paramètres du téléphone (Applications › Sama Boutique › Stockage › Effacer les données). La suppression est immédiate et définitive : rien n’est gardé ailleurs. Pensez à faire une sauvegarde avant si vous voulez garder une trace.</p>
+<p>Tout est effacé immédiatement et définitivement du serveur : boutique, équipe, appareils, produits, clients, opérations et paiements. Les vendeurs ne peuvent plus se connecter.</p>
+<p>Si vous n’avez plus accès à l’application (téléphone perdu, code et code de secours oubliés), demandez la suppression par e-mail à l’adresse du développeur indiquée sur la page de Sama Boutique dans Google Play, depuis le numéro du propriétaire ; nous vérifierons qu’il s’agit bien de vous avant d’effacer.</p>
+<p>Un vendeur qui ne veut plus figurer dans une boutique le demande au propriétaire, qui peut désactiver son accès (Équipe).</p>
 
 <h2>6. Enfants</h2>
 <p>Sama Boutique est un outil de gestion destiné aux commerçants adultes. Elle ne s’adresse pas aux enfants.</p>
 
 <h2>7. Vos droits</h2>
-<p>Au Sénégal, la loi n° 2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel s’applique ; la Commission de protection des données personnelles (CDP) veille à son respect. Comme vos données restent sur votre téléphone, vous les consultez, les corrigez et les supprimez vous-même dans l’application.</p>
+<p>Au Sénégal, la loi n° 2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel s’applique ; la Commission de protection des données personnelles (CDP) veille à son respect. Vous consultez et corrigez vos données dans l’application, et pouvez les supprimer comme indiqué au point 5. Pour toute autre demande (accès, rectification, opposition), écrivez au contact ci-dessous.</p>
 
 <h2>8. Changements</h2>
-<p>Si une sauvegarde en ligne ou un paiement dans l’application est ajouté, cette page sera mise à jour avant l’activation et l’application vous en informera.</p>
+<p>Si un paiement dans l’application ou un autre service est ajouté, cette page sera mise à jour avant l’activation et l’application vous en informera.</p>
 
 <h2>9. Contact</h2>
 <p>Pour toute question : l’adresse e-mail du développeur indiquée sur la page de Sama Boutique dans Google Play.</p>

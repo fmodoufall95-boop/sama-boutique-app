@@ -46,7 +46,7 @@ jobs:
       - name: Copier l'application web
         run: |
           mkdir -p android-build/www
-          cp -r index.html app.js native.js style.css fonts.css fonts icons icon.svg manifest.webmanifest sw.js audio android-build/www/
+          cp -r index.html config.js cloud.js app.js native.js style.css fonts.css fonts icons icon.svg hero.webp manifest.webmanifest sw.js audio android-build/www/
       - name: Préparer le projet Android
         working-directory: android-build
         run: |

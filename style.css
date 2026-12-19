@@ -190,3 +190,9 @@ textarea{width:100%;border:1px solid var(--line);border-radius:14px;padding:10px
 .voicebtn.on,.chip.voice.on{background:var(--g);color:#fff;border-color:var(--g)}
 /* Petits téléphones (360 px) : le texte d'une opération garde sa place, les boutons passent à la ligne. */
 @media (max-width:480px){.feed .row,.list .item{flex-wrap:wrap;row-gap:8px}.feed .row>.grow,.list .item>.grow{flex:1 1 150px}.feed .row .amt{margin-left:auto}}
+
+/* État de l'envoi vers le serveur */
+.cloudst{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,#dfe5e1);background:#fff;color:var(--mute);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;margin-right:8px}
+.cloudst.ok{color:#1d5440;border-color:#cfe3d6;background:#f1f8f3}
+.cloudst.warn{color:#8a4b00;border-color:#f0d2a8;background:#fff6ea}
+@media(max-width:800px){.cloudst{padding:5px 9px;font-size:12px;margin-right:4px}}

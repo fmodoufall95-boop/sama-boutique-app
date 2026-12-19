@@ -17,6 +17,7 @@ const I={
  plus:'M12 5v14M5 12h14', minus:'M5 12h14', x:'M6 6l12 12M18 6L6 18',
  more:'M5 12h.01M12 12h.01M19 12h.01',
  logout:'M9 21H5V3h4M16 17l5-5-5-5M21 12H9',
+ cloud:'M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A3.5 3.5 0 0 0 7 18z',
  back:'M21 12H9M13 6l-6 6 6 6',
  phone:'M7 2h10v20H7zM11 18h2',
  alert:'M12 3l10 18H2zM12 10v4M12 18h.01',
@@ -32,7 +33,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const nf=new Intl.NumberFormat('fr-FR');
 const fmt=n=>nf.format(Math.round(n||0))+' F';
 const num=s=>{const n=parseInt(String(s||'').replace(/\D/g,''),10);return isNaN(n)?0:n};
-const uid=()=>Date.now().toString(36)+Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join('');
+const uid=()=>{if(crypto.randomUUID)return crypto.randomUUID();const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`};
 const sum=(a,f)=>a.reduce((s,x)=>s+(typeof f==='function'?f(x):x[f]||0),0);
 const pad=n=>String(n).padStart(2,'0');
 const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
@@ -234,8 +235,10 @@ const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['
 let storeFull=false;
 function save(){if(!db)return;db.rev=(db.rev||0)+1;const s=JSON.stringify(db);
  try{localStorage.setItem(KEY,s)}catch(e){if(!storeFull){storeFull=true;setTimeout(()=>modal('Mémoire presque pleine','<p>Le téléphone n’a presque plus de place pour Sama Boutique. Vos données sont gardées dans une autre mémoire, mais <b>faites une sauvegarde maintenant</b> (Mon compte › Sauvegarde) et libérez de la place sur le téléphone.</p><button class="btn pri wide" data-act="close">OK</button>'),50)}}
- IDB.set(KEY,s)}
+ IDB.set(KEY,s);Cloud.kick()}
 let me=null;
+// Serveur en ligne (cloud.js) : branché à la fin du chargement ; avant cela, ou sans serveur configuré, rien ne part.
+let Cloud={on:()=>false,kick(){},badge:()=>'',pending:()=>0,S:{}};
 
 // ---------- Données venues de l'extérieur (sauvegarde collée, plus tard serveur) ----------
 // Refuse tout ce qui pourrait injecter du code dans l'affichage : clés piégées, balises dans les champs non textuels,
@@ -342,8 +345,14 @@ function recordPayment(plan,months,provider,ref){const s=sub(),now=Date.now(),am
  s.payments.push({id:uid(),at:now,plan,months,provider,amount,ref});log('info',{text:`Abonnement payé : ${PLANS[plan].label}, ${months} mois (${PAY[provider]||provider})`});save()}
 
 // ---------- Session ----------
-function login(u){me=u;ss.set(SKEY,JSON.stringify({id:u.id,exp:Date.now()+12*3600e3}));ls.set(PKEY,u.phone);auth={step:null};lastRoute='';if(location.hash!=='#vente')history.replaceState(null,'','#vente');render()}
-function logout(){me=null;ss.del(SKEY);auth={step:null};closeModal();render()}
+function login(u){me=u;ss.set(SKEY,JSON.stringify({id:u.id,exp:Date.now()+12*3600e3}));ls.set(PKEY,u.phone);auth={step:null};lastRoute='';if(location.hash!=='#vente')history.replaceState(null,'','#vente');render();Cloud.kick(300)}
+function lockApp(){me=null;ss.del(SKEY);auth={step:null};closeModal();render()}
+// En ligne : tout est envoyé, puis la copie de travail est effacée du téléphone (les données restent sur le serveur).
+async function logout(){if(!Cloud.on()||!me){lockApp();return}
+ toast('Envoi des dernières saisies…');const ok=await Cloud.leave();
+ if(!ok){lockApp();modal('Déconnexion',`<p>${Cloud.pending()} saisie(s) n’ont pas encore pu être envoyées (pas d’internet). Elles restent sur ce téléphone et partiront à la prochaine connexion.</p><button class="btn pri wide" data-act="close">OK</button>`);return}
+ forget();toast('Déconnecté. Vos données restent en ligne.')}
+function forget(){ls.del(KEY);ls.del(PKEY);db=null;me=null;ss.del(SKEY);ob={step:1};auth={step:null};closeModal();history.replaceState(null,'',location.pathname);render()}
 try{const s=JSON.parse(ss.get(SKEY));const u=db&&s&&s.exp>Date.now()&&user(s.id);if(u&&u.active&&u.pin)me=u}catch(e){}
 
 // ---------- Clavier du code ----------
@@ -367,7 +376,7 @@ async function pinKey(k){
 // ---------- Illustration ----------
 // Photo d’accueil : le propriétaire consulte sa boutique sur son téléphone (fichier local, hors connexion)
 const hero=()=>`<img class="hero" src="hero.webp" width="936" height="787" alt="Un commerçant consulte sa boutique sur son téléphone : caisse, ventes du jour et crédits" decoding="async">`;
-const artPanel=(show)=>`<div class="art${show?' show':''}"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div class="art-copy"><h1>Ventes, caisse et crédits, <em>dans votre poche.</em></h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p><ul class="perks"><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Marche sans internet</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Français et wolof</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Données sur votre téléphone</li></ul></div><div class="art-photo">${hero()}</div></div>`;
+const artPanel=(show)=>`<div class="art${show?' show':''}"><div class="brand"><div class="logo">${ic('store',28)}</div><div><b>Sama Boutique</b><small>Ma boutique, mon argent.</small></div></div><div class="art-copy"><h1>Ventes, caisse et crédits, <em>dans votre poche.</em></h1><p>Un numéro de téléphone, un code à 6 chiffres, et toute l’équipe enregistre ses ventes.</p><ul class="perks"><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Marche sans internet</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Français et wolof</li><li><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>${CLOUD?'Vos données sur tous vos appareils':'Données sur votre téléphone'}</li></ul></div><div class="art-photo">${hero()}</div></div>`;
 
 // ---------- Création de la boutique ----------
 let ob={step:1};
@@ -381,13 +390,13 @@ function viewOnboard(){
  <div class="field"><label for="o-phone">Votre numéro de téléphone</label><input id="o-phone" required inputmode="tel" autocomplete="tel" value="${esc(ob.phone?fmtPhone(ob.phone):'')}" placeholder="${phEx()}"></div>${PH_HINT}
  <div class="field"><label for="o-agent">Code du commercial <span class="mute">(facultatif)</span></label><input id="o-agent" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(ob.agent||'')}" placeholder="Ex. AWA01"></div>
  <p class="err">${esc(ob.err||'')}</p><button class="btn pri wide">Continuer</button></form>
- <div class="demo">Pour découvrir l’application sans rien saisir : <button class="linkbtn" data-act="demo">ouvrir une boutique d’exemple</button><br>Changement de téléphone : <button class="linkbtn" data-act="restore">restaurer une sauvegarde</button></div>`;
+ <div class="demo">Pour découvrir l’application sans rien saisir : <button class="linkbtn" data-act="demo">ouvrir une boutique d’exemple</button><br>${CLOUD?'Vous avez déjà un compte (nouveau téléphone, vendeur) : <button class="linkbtn" data-act="haveAcc">se connecter</button>':'Changement de téléphone : <button class="linkbtn" data-act="restore">restaurer une sauvegarde</button>'}</div>`;
  else f=`${st}<button class="linkbtn" data-act="obBack">${ic('back',18)} Retour</button><h2>${ob.step===2?'Choisissez votre code secret':'Tapez le code une 2e fois'}</h2><p class="mute">${ob.step===2?'6 chiffres faciles à retenir pour vous, difficiles à deviner pour les autres. Ne le donnez à personne.':'Pour être sûr qu’il n’y a pas d’erreur.'}</p>${pinHTML()}`;
  return `<div class="auth">${artPanel(ob.step===1)}<div class="aform">${langSw()}${f}</div></div>`;
 }
 function mountOnboard(){
  if(ob.step===2)setPin(async v=>{if(weak(v))return WEAK;ob.pin=v;ob.step=3;render()},ob.msg||'');
- if(ob.step===3)setPin(async v=>{if(v!==ob.pin){ob.step=2;ob.msg='Les deux codes sont différents. Recommencez.';render();return}await createShop(ob)});
+ if(ob.step===3)setPin(async v=>{if(v!==ob.pin){ob.step=2;ob.msg='Les deux codes sont différents. Recommencez.';render();return}if(CLOUD){const r=await Cloud.create(ob);if(r.error)return r.error;ob={step:1};login(r.user);if(r.rc)showRecovery(r.rc,true);return}await createShop(ob)});
  ob.msg='';
 }
 async function createShop(o,demo){
@@ -421,27 +430,42 @@ async function seed(owner){
 // ---------- Connexion ----------
 let auth={step:null};
 function viewLogin(){
- if(!auth.step){const ph=ls.get(PKEY);const u=ph&&db.users.find(x=>x.phone===ph&&x.active);if(u){auth={step:u.pin?'pin':'act',uid:u.id}}else auth={step:'phone'}}
- const u=auth.uid&&user(auth.uid);
+ if(!auth.step){const ph=ls.get(PKEY);const u=ph&&db&&db.users.find(x=>x.phone===ph&&x.active);if(u){auth={step:u.pin||Cloud.on()?'pin':'act',uid:u.id,phone:u.phone}}else auth={step:'phone'}}
+ const u=(auth.uid&&db&&user(auth.uid))||{name:'',phone:auth.phone||''};
  let f;
- if(auth.step==='phone')f=`<h2>${t('Se connecter')}</h2><p class="mute">${esc(db.shop.name)}</p><form data-form="phone"><div class="field"><label for="l-phone">${t('Votre numéro de téléphone')}</label><input id="l-phone" inputmode="tel" autocomplete="tel" required placeholder="${phEx()}" value="${esc(auth.phone||'')}"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">${t('Continuer')}</button></form>`;
+ if(auth.step==='phone')f=`<h2>${t('Se connecter')}</h2><p class="mute">${esc(db?db.shop.name:'Numéro et code secret, sur n’importe quel appareil.')}</p><form data-form="phone"><div class="field"><label for="l-phone">${t('Votre numéro de téléphone')}</label><input id="l-phone" inputmode="tel" autocomplete="tel" required placeholder="${phEx()}" value="${esc(auth.phone||'')}"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">${t('Continuer')}</button></form>${db?'':'<div class="demo">Pas encore de compte : <button class="linkbtn" data-act="newShop">créer ma boutique</button></div>'}`;
  else{
-  if(auth.step==='rec')f=`<div class="hello"><div class="av">${esc(initial(u.name))}</div><div><b>Bonjour ${esc(u.name)}</b><div class="mute">${fmtPhone(u.phone)}</div></div></div><h2>Code de secours</h2><p class="mute">Tapez les 10 chiffres notés sur papier quand vous avez créé la boutique.</p><form data-form="rec"><div class="field"><label for="l-rec">Code de secours</label><input id="l-rec" inputmode="numeric" autocomplete="off" required placeholder="000 000 0000"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">Continuer</button></form><div class="row-btns"><button class="linkbtn" data-act="backPin">Retour</button></div>`;
+  if(auth.step==='rec')f=`${hello(u)}<h2>Code de secours</h2><p class="mute">Tapez les 10 chiffres notés sur papier quand vous avez créé la boutique.</p><form data-form="rec"><div class="field"><label for="l-rec">Code de secours</label><input id="l-rec" inputmode="numeric" autocomplete="off" required placeholder="000 000 0000"></div><p class="err">${esc(auth.err||'')}</p><button class="btn pri wide">Continuer</button></form><div class="row-btns"><button class="linkbtn" data-act="backPin">Retour</button></div>`;
   else{
   const ti=t({pin:'Tapez votre code secret',act:'Code d’activation',new1:'Choisissez votre code secret',new2:'Tapez le code une 2e fois'}[auth.step]);
   const s={pin:'',act:'Le propriétaire vous a donné un code à 6 chiffres. Tapez-le ici.',new1:'6 chiffres faciles à retenir pour vous. Ne le donnez à personne.',new2:'Pour être sûr qu’il n’y a pas d’erreur.'}[auth.step];
-  f=`<div class="hello"><div class="av">${esc(initial(u.name))}</div><div><b>${t('Bonjour')} ${esc(u.name)}</b><div class="mute">${fmtPhone(u.phone)}</div></div></div><h2 style="text-align:center">${ti}</h2>${s?`<p class="mute" style="text-align:center">${s}</p>`:''}${pinHTML()}
+  f=`${hello(u)}<h2 style="text-align:center">${ti}</h2>${s?`<p class="mute" style="text-align:center">${s}</p>`:''}${pinHTML()}
   <div class="row-btns" style="justify-content:center">${auth.step==='pin'?'<button class="linkbtn" data-act="forgot">'+t('Code oublié ?')+'</button>':''}<button class="linkbtn" data-act="notme">${t('Changer de numéro')}</button></div><p class="note" id="forgotmsg" style="text-align:center"></p>`;
  }}
- const demo=db.demo?`<div class="demo"><b>Boutique d’exemple.</b> Propriétaire : 77 000 00 01, code 135790. Vendeuse : 77 000 00 02, code 246813.</div>`:'';
+ const demo=db&&db.demo?`<div class="demo"><b>Boutique d’exemple.</b> Propriétaire : 77 000 00 01, code 135790. Vendeuse : 77 000 00 02, code 246813.</div>`:'';
  return `<div class="auth">${artPanel(auth.step==='phone')}<div class="aform">${langSw()}${f}${demo}</div></div>`;
 }
+const hello=u=>`<div class="hello"><div class="av">${u.name?esc(initial(u.name)):ic('users',22)}</div><div><b>${t('Bonjour')}${u.name?' '+esc(u.name):''}</b><div class="mute">${fmtPhone(u.phone)}</div></div></div>`;
 function mountLogin(){
+ if(CLOUD&&(!db||Cloud.on())){mountCloudLogin();return}
  const u=auth.uid&&user(auth.uid);if(!u)return;
  if(auth.step==='pin')setPin(async v=>{const e=await checkPin(u,v);if(e)return e;login(u)},auth.msg||'');
  if(auth.step==='act')setPin(async v=>{if((u.lockUntil||0)>Date.now())return lockMsg(u);if(v!==u.act)return fail(u);u.fails=0;save();auth.step='new1';render()});
  if(auth.step==='new1')setPin(async v=>{if(weak(v))return WEAK;auth.tmp=v;auth.step='new2';render()},auth.msg||'');
  if(auth.step==='new2')setPin(async v=>{if(v!==auth.tmp){auth.step='new1';auth.msg='Les deux codes sont différents. Recommencez.';render();return}await setUserPin(u,v);const rec=auth.recover;log('info',{text:rec?`${u.name} a changé son code (code de secours)`:`${u.name} a activé son accès`},u.id);const rc=rec?await setRecovery(u):null;save();login(u);if(rc)showRecovery(rc)});
+ auth.msg='';
+}
+
+// Connexion en ligne : le serveur vérifie le code ; sans internet, l'empreinte gardée sur l'appareil prend le relais.
+function mountCloudLogin(){
+ const ph=auth.phone,done=r=>{if(r.error){if(r.need==='activation'){auth={step:'act',phone:ph,msg:r.error};render();return}return r.error}
+  login(r.user);if(r.rc)showRecovery(r.rc);if(r.offline)toast('Sans internet : vos saisies partiront plus tard.')};
+ if(auth.step==='pin')setPin(async v=>done(await Cloud.login(ph,v)),auth.msg||'');
+ if(auth.step==='act')setPin(async v=>{auth.code=v;auth.mode='act';auth.step='new1';render()},auth.msg||'');
+ if(auth.step==='new1')setPin(async v=>{if(weak(v))return WEAK;auth.tmp=v;auth.step='new2';render()},auth.msg||'');
+ if(auth.step==='new2')setPin(async v=>{if(v!==auth.tmp){auth.step='new1';auth.msg='Les deux codes sont différents. Recommencez.';render();return}
+  const r=auth.mode==='rec'?await Cloud.recover(ph,auth.code,v):await Cloud.activate(ph,auth.code,v);
+  if(r.error){const back=auth.mode==='rec'?'rec':'act';auth={step:back,phone:ph,err:r.error,msg:r.error};render();return}done(r)});
  auth.msg='';
 }
 
@@ -452,7 +476,12 @@ let tt;function toast(t){const el=$('#toast');el.textContent=t;setTimeout(()=>sa
 const chips=(id,opts,cur)=>`<div class="chips" id="${id}">${Object.entries(opts).map(([k,l])=>`<button type="button" class="chip${k===cur?' on':''}" data-chip="${id}" data-v="${esc(k)}" aria-pressed="${k===cur}">${esc(l)}</button>`).join('')}</div>`;
 function confirmPin(text,action){
  modal('Confirmer avec votre code',`<p>${esc(text)}</p>${pinHTML()}`);
- setPin(async v=>{const e=await checkPin(me,v);if(e)return e;closeModal();action()});
+ setPin(async v=>{const e=await checkPin(me,v);if(e)return e;closeModal();action(v)});
+}
+// Action vérifiée par le serveur (le code y est contrôlé) : srv(code) renvoie un message d'erreur ou rien.
+function confirmSrv(text,srv){
+ modal('Confirmer avec votre code',`<p>${esc(text)}</p>${pinHTML()}<p class="note" style="text-align:center">Demande internet.</p>`);
+ setPin(async v=>{const e=await srv(v);if(e)return e});
 }
 
 // ----- Vente -----
@@ -594,9 +623,10 @@ function openChangePin(){C={step:0};drawChange()}
 function drawChange(){const t=['Tapez votre code actuel','Choisissez le nouveau code','Tapez le nouveau code une 2e fois'][C.step];
  modal('Changer mon code',`<p style="text-align:center"><b>${t}</b></p>${pinHTML()}`);
  setPin(async v=>{
-  if(C.step===0){const e=await checkPin(me,v);if(e)return e;C.step=1;drawChange();return}
+  if(C.step===0){if(Cloud.on()){C.old=v;C.step=1;drawChange();return}const e=await checkPin(me,v);if(e)return e;C.step=1;drawChange();return}
   if(C.step===1){if(weak(v))return WEAK;C.n=v;C.step=2;drawChange();return}
   if(v!==C.n){C.step=1;drawChange();setPin(pinCb,'Les deux codes sont différents. Recommencez.');return}
+  if(Cloud.on()){const r=await Cloud.call('change_pin',{old_pin:C.old,new_pin:v},C.old);if(!r.ok){C={step:0};drawChange();setPin(pinCb,r.error);return}}
   await setUserPin(me,v);save();closeModal();toast('Votre code a été changé.');
  });
 }
@@ -644,7 +674,7 @@ vente(){
  const by=k=>sum(sales.filter(o=>o.pay===k),'amount');
  const low=db.products.filter(p=>p.stock<=p.alert);
  const feed=db.ops.filter(o=>!feedMine||o.by===me.id).slice(-5).reverse();
- const bkOld=isOwner()&&db.ops.length>=20&&Date.now()-(db.shop.lastBackup||db.shop.created||0)>7*DAY;
+ const bkOld=!Cloud.on()&&isOwner()&&db.ops.length>=20&&Date.now()-(db.shop.lastBackup||db.shop.created||0)>7*DAY;
  return `${subBanner()}${bkOld?`<div class="card alert sec0"><b>${ic('alert',18)} Vos données sont seulement sur ce téléphone.</b> Faites une sauvegarde chaque semaine. <a class="btn sm pri" href="#compte">Sauvegarder</a></div>`:''}<div class="big2"><button class="bigbtn sell" data-act="sale">${ic('receipt',44)} ${t('J’ai vendu')}</button><button class="bigbtn spend" data-act="expense">${ic('out',44)} ${t('J’ai dépensé')}</button></div>
  <div class="stats"><div class="stat dark">${ic('cash',28)}<span class="sl">${t('Espèces en caisse')}</span><b>${fmt(cash())}</b>${isOwner()?`<div class="chips" style="margin-top:10px"><button class="chip" data-act="caisse" data-v="comptage">${t('Compter')}</button><button class="chip" data-act="caisse" data-v="retrait">${t('Retirer')}</button><button class="chip" data-act="caisse" data-v="apport">${t('Ajouter')}</button></div>`:''}</div>
  <div class="stat">${ic('receipt',28)}<span class="sl">${t('Ventes du jour')}</span><b>${fmt(sum(sales,'amount'))}</b><small><i class="dot" style="background:${PAYC.wave}"></i> ${fmt(by('wave'))} &nbsp; <i class="dot" style="background:${PAYC.om}"></i> ${fmt(by('om'))}</small></div>
@@ -679,7 +709,7 @@ produits(){
 bilan(){
  const from=periodStart(period),ops=live().filter(o=>o.at>=from);
  const v=ops.filter(o=>o.type==='vente'),d=ops.filter(o=>o.type==='depense');
- const ventes=sum(v,'amount'),cogs=sum(v,o=>sum(o.items,i=>i.qty*(i.cost||0))),achats=sum(d.filter(o=>o.cat===CATS[0]),'amount'),dep=sum(d.filter(o=>o.cat!==CATS[0]),'amount'),ben=ventes-cogs-dep,extra=sum(v,'extra');
+ const ventes=sum(v,'amount'),cogs=sum(v,o=>o.cogs??sum(o.items,i=>i.qty*(i.cost||0))),achats=sum(d.filter(o=>o.cat===CATS[0]),'amount'),dep=sum(d.filter(o=>o.cat!==CATS[0]),'amount'),ben=ventes-cogs-dep,extra=sum(v,'extra');
  const bars=rows=>{const m=Math.max(1,...rows.map(r=>r[1]));return `<div class="bars">${rows.map(([l,x])=>`<div class="r"><span>${esc(l)}</span><span class="t"><i style="width:${x/m*100}%"></i></span><b>${fmt(x)}</b></div>`).join('')}</div>`};
  const top={};v.forEach(o=>o.items.forEach(i=>{const t=top[i.pid]||(top[i.pid]={n:i.name,q:0,a:0});t.q+=i.qty;t.a+=i.qty*i.price}));
  const P={jour:'Aujourd’hui','7j':'7 derniers jours',mois:'Ce mois'};
@@ -716,10 +746,11 @@ compte(){
  ${isOwner()?`<div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>${t('Pays de la boutique')}</b><small class="mute">${esc((COUNTRIES.find(c=>c[0]===CC())||['',''])[1])} (+${CC()}) · numéros tapés sans « + »</small></div><button class="btn sm" data-act="country">${t('Changer de pays')}</button></div>`:''}
  ${isOwner()&&db.shop.agent?`<div class="item"><div class="ico">${ic('users')}</div><div class="grow"><b>Code du commercial</b><small class="mute">${esc(db.shop.agent)} · la personne qui vous a présenté Sama Boutique</small></div></div>`:''}
  ${isOwner()?`<div class="item"><div class="ico">${ic('wallet')}</div><div class="grow"><b>Fonds de caisse au départ</b><small class="mute">Argent déjà dans la caisse avant la première vente : ${fmt(db.shop.cashStart)}</small></div><button class="btn sm" data-act="cashStart">Modifier</button></div>
- <div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Texte chiffré avec votre code, à garder ailleurs. ${db.shop.lastBackup?`Dernière : ${esc(day(db.shop.lastBackup))}.`:'Aucune sauvegarde pour l’instant.'} Données : ${Math.ceil(JSON.stringify(db).length/1024)} Ko.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>
+ ${Cloud.on()?`<div class="item"><div class="ico">${ic('cloud')}</div><div class="grow"><b>Données en ligne</b><small class="mute">Retrouvez votre boutique sur n’importe quel téléphone avec votre numéro et votre code. ${Cloud.pending()?Cloud.pending()+' saisie(s) en attente d’envoi.':'Tout est envoyé.'}</small></div><button class="btn sm" data-act="cloudSt">Envoyer</button></div>`:`<div class="item"><div class="ico">${ic('store')}</div><div class="grow"><b>Sauvegarde</b><small class="mute">Texte chiffré avec votre code, à garder ailleurs. ${db.shop.lastBackup?`Dernière : ${esc(day(db.shop.lastBackup))}.`:'Aucune sauvegarde pour l’instant.'} Données : ${Math.ceil(JSON.stringify(db).length/1024)} Ko.</small></div><button class="btn sm" data-act="backup">Copier</button> <button class="btn sm" data-act="restore">Restaurer</button></div>`}
  <div class="item"><div class="ico">${ic('shield')}</div><div class="grow"><b>Code de secours</b><small class="mute">10 chiffres sur papier, si vous oubliez votre code secret.</small></div><button class="btn sm" data-act="newRec">Nouveau</button></div>`:''}
- <div class="item"><div class="ico">${ic('logout')}</div><div class="grow"><b>Se déconnecter</b><small class="mute">Le prochain vendeur pourra se connecter.</small></div><button class="btn sm" data-act="logout">Sortir</button></div></div>
- ${isOwner()?`<div class="row-btns"><button class="btn danger" data-act="wipe">Effacer toutes les données de ce téléphone</button></div>`:''}`;
+ <div class="item"><div class="ico">${ic('logout')}</div><div class="grow"><b>Se déconnecter</b><small class="mute">${Cloud.on()?'Envoie vos saisies puis efface la boutique de ce téléphone. Elle reste en ligne.':'Le prochain vendeur pourra se connecter.'}</small></div><button class="btn sm" data-act="logout">Sortir</button></div></div>
+ ${isOwner()&&!Cloud.on()?`<div class="row-btns"><button class="btn danger" data-act="wipe">Effacer toutes les données de ce téléphone</button></div>`:''}
+ ${isOwner()&&Cloud.on()?`<div class="row-btns"><button class="btn danger" data-act="delAcc">Supprimer mon compte et la boutique</button></div>`:''}`;
 },
 plus(){
  const L=[['produits','box','Mes produits'],...(isOwner()?[['bilan','chart','Mon bilan'],['equipe','users','Équipe'],['abonnement','card','Mon abonnement']]:[]),['compte','shield','Mon compte']];
@@ -734,14 +765,14 @@ function shell(r){
  <div class="navh">${t('Au quotidien')}</div><nav class="nav">${nav('vente','store')}${nav('operations','history')}${nav('credits','credit')}${nav('produits','box')}</nav>
  ${isOwner()?`<div class="navh">${t('Gestion')}</div><nav class="nav">${nav('bilan','chart')}${nav('equipe','users')}${nav('abonnement','card')}</nav>`:''}
  <nav class="nav out">${nav('compte','shield')}<button data-act="logout">${ic('logout')} ${t('Se déconnecter')}</button></nav></aside>
- <div><header class="top"><div class="crumb">${esc(db.shop.name)} › <b>${t(ROUTES[r])}</b></div><button class="btn sm voicebtn${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}" aria-label="${voiceOn?t('Voix : oui'):t('Voix : non')}">${ic('vol',18)}</button><button class="btn sm" data-act="switchU" aria-label="${t('Changer de vendeur')}">${ic('users',18)} ${t('Changer')}</button><a class="who" href="#compte"><div class="av">${esc(initial(me.name))}</div><span><b>${esc(me.name)}</b><small>${t(ROLE[me.role])}</small></span></a></header><main id="main"></main></div>
+ <div><header class="top"><div class="crumb">${esc(db.shop.name)} › <b>${t(ROUTES[r])}</b></div>${Cloud.badge()}<button class="btn sm voicebtn${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}" aria-label="${voiceOn?t('Voix : oui'):t('Voix : non')}">${ic('vol',18)}</button><button class="btn sm" data-act="switchU" aria-label="${t('Changer de vendeur')}">${ic('users',18)} ${t('Changer')}</button><a class="who" href="#compte"><div class="av">${esc(initial(me.name))}</div><span><b>${esc(me.name)}</b><small>${t(ROLE[me.role])}</small></span></a></header><main id="main"></main></div>
  <nav class="bnav" aria-label="Navigation">${bn('vente','store','Vente')}${bn('operations','history','Opérations')}${bn('credits','credit','Crédits')}${bn('produits','box','Produits')}${bn('plus','more','Plus')}</nav></div>`;
 }
 
 let lastRoute='';
 function render(){
  const app=$('#app');document.documentElement.lang=lang==='wo'?'wo':'fr';
- if(!db){app.innerHTML=viewOnboard();mountOnboard();return}
+ if(!db){if(CLOUD&&auth.step){app.innerHTML=viewLogin();mountLogin();return}app.innerHTML=viewOnboard();mountOnboard();return}
  if(!me){app.innerHTML=viewLogin();mountLogin();return}
  if(!me.active||!user(me.id)){logout();return}
  const r=route();
@@ -794,11 +825,16 @@ new MutationObserver(ms=>{if(!voiceOn)return;for(const m of ms){const el=m.targe
 
 // ---------- Actions ----------
 const ACT={
+ haveAcc:()=>{auth={step:'phone'};render()},newShop:()=>{auth={step:null};ob={step:1};render()},
+ cloudSt:()=>{const S=Cloud.S;if(S.st==='locked'){confirmSrv('Retapez votre code pour reprendre l’envoi vers le serveur.',async v=>{const e=await Cloud.reopen(v);if(e)return e;closeModal();toast('Envoi repris.')});return}
+  if(S.st==='off'){toast(`Pas d’internet. ${Cloud.pending()} saisie(s) attendent : elles partiront dès que le réseau revient.`);return}if(S.st==='err'){toast('Envoi en pause : '+S.msg);Cloud.kick(0);return}Cloud.kick(0);toast(Cloud.pending()?'Envoi en cours…':'Tout est enregistré en ligne.')},
  demo:async()=>{await createShop({shop:'Boutique exemple',name:'Propriétaire',phone:'221770000001',pin:'135790'},true)},
  obBack:()=>{ob.step=1;render()},
  backPin:()=>{auth={step:'pin',uid:auth.uid};render()},
  notme:()=>{ls.del(PKEY);auth={step:'phone'};render()},
- forgot:()=>{const u=user(auth.uid);if(u.role==='owner'&&u.rec){auth={step:'rec',uid:u.id};render();return}$('#forgotmsg').textContent=u.role==='owner'?'Aucun code de secours n’a été créé pour ce compte.':'Demandez au propriétaire de réinitialiser votre accès (Équipe › Réinitialiser l’accès). Il vous donnera un nouveau code d’activation.'},
+ forgot:()=>{if(CLOUD&&(!db||Cloud.on())){$('#forgotmsg').innerHTML='Propriétaire : <button class="linkbtn" data-act="useRec">utiliser mon code de secours</button><br>Vendeur : demandez au propriétaire de réinitialiser votre accès (Équipe).';return}const u=user(auth.uid);if(u.role==='owner'&&u.rec){auth={step:'rec',uid:u.id};render();return}$('#forgotmsg').textContent=u.role==='owner'?'Aucun code de secours n’a été créé pour ce compte.':'Demandez au propriétaire de réinitialiser votre accès (Équipe › Réinitialiser l’accès). Il vous donnera un nouveau code d’activation.'},
+ delAcc:()=>modal('Supprimer mon compte',`<form data-form="delAcc"><p><b>Tout sera effacé définitivement</b>, sur le serveur et sur tous les appareils : boutique, équipe, produits, clients, ventes, dépenses et crédits. Les vendeurs ne pourront plus se connecter.</p><div class="field"><label for="dn">Pour confirmer, tapez le nom de la boutique : <b>${esc(db.shop.name)}</b></label><input id="dn" required autocomplete="off"></div><p class="err" id="derr"></p><button class="btn danger wide">Continuer</button></form>`),
+ useRec:()=>{auth={step:'rec',phone:auth.phone,uid:auth.uid};render()},
  logout,
  close:closeModal,
  ovclose:(a,e)=>{if(e.target===a)closeModal()},
@@ -813,19 +849,20 @@ const ACT={
  newCredit:a=>canWork()?openCredit(a.dataset.id):subBlocked(),creditOk:()=>creditOk(),clientCard:a=>openClientCard(a.dataset.id),
  sendRc:(a,e)=>{const v=$('#rph').value.trim();if(v&&!normPhone(v)){e.preventDefault();$('#rperr').textContent=phErr();return}a.href=waLink(rcPhone(),RC);const c=RO&&RO.client&&client(RO.client);if(c&&!c.phone&&rcPhone()){c.phone=rcPhone();save()}},
  newClient:()=>openClient(),editClient:a=>openClient(a.dataset.id),
- delClient:a=>{const c=client(a.dataset.id);if(owed(c.id)>0){$('#cerr').textContent=`Impossible : ${c.name} doit encore ${fmt(owed(c.id))}.`;return}db.clients=db.clients.filter(x=>x.id!==c.id);save();closeModal();render();toast('Client supprimé.')},
+ delClient:a=>{const c=client(a.dataset.id);if(owed(c.id)>0){$('#cerr').textContent=`Impossible : ${c.name} doit encore ${fmt(owed(c.id))}.`;return}db.clients=db.clients.filter(x=>x.id!==c.id);if(Cloud.on()&&!c._new)(db.cloud.delC||(db.cloud.delC=[])).push(c.id);save();closeModal();render();toast('Client supprimé.')},
  caisse:a=>openCaisse(a.dataset.v),
  restore:()=>modal('Restaurer une sauvegarde',`<form data-form="restore"><p class="mute">Collez ici le texte copié avec « Sauvegarde › Copier ». Le code du propriétaire de la sauvegarde sera demandé.</p><div class="field"><label for="rb">Sauvegarde</label><textarea id="rb" rows="6" required></textarea></div><p class="err" id="rerr2"></p><button class="btn pri wide">Restaurer</button></form>`),
  country:()=>modal(t('Pays de la boutique'),`<form data-form="country"><div class="field"><label for="ccy">${t('Pays de la boutique')}</label><select id="ccy">${COUNTRIES.map(([c,n])=>`<option value="${c}"${c===CC()?' selected':''}>${esc(n)} (+${c})</option>`).join('')}</select></div><p class="note">Les numéros déjà enregistrés ne changent pas. Le pays sert pour les nouveaux numéros tapés sans « + ».</p><button class="btn pri wide">${t('Enregistrer')}</button></form>`),
  privacy:()=>modal(t('Confidentialité'),`<div class="note" style="line-height:1.5">
- <p><b>Où sont vos données ?</b> Sur ce téléphone seulement : boutique, ventes, dépenses, crédits, clients et numéros. Elles ne sont envoyées à aucun serveur de Sama Boutique.</p>
+ ${Cloud.on()?`<p><b>Où sont vos données ?</b> En ligne, sur le serveur de Sama Boutique (hébergé chez Supabase), pour que vous les retrouviez sur n’importe quel appareil avec votre numéro et votre code. Le téléphone en garde une copie de travail pour marcher sans internet ; elle est effacée quand vous vous déconnectez.</p>
+ <p><b>Qui y a accès ?</b> Seulement les membres de votre boutique, après leur numéro et leur code secret. Les prix d’achat et le bénéfice ne sont visibles que par le propriétaire. Chaque connexion depuis un nouvel appareil est notée dans les opérations.</p>`:`<p><b>Où sont vos données ?</b> Sur ce téléphone seulement : boutique, ventes, dépenses, crédits, clients et numéros. Elles ne sont envoyées à aucun serveur de Sama Boutique.</p>`}
  <p><b>Ce qui sort du téléphone :</b> le texte d’un reçu ou d’un rappel, seulement quand vous appuyez sur « WhatsApp » (il passe alors par WhatsApp).</p>
- <p><b>Codes secrets :</b> jamais enregistrés en clair (empreinte PBKDF2-SHA-256) et jamais lus à voix haute.</p>
- <p><b>Vos droits :</b> au Sénégal, la loi n° 2008-12 du 25 janvier 2008 protège les données personnelles ; la CDP (Commission de protection des données personnelles) la fait respecter. Pour tout effacer : « Mon compte » › « Effacer toutes les données de ce téléphone ».</p>
+ <p><b>Codes secrets :</b> jamais enregistrés en clair (empreinte bcrypt sur le serveur, PBKDF2-SHA-256 sur le téléphone) et jamais lus à voix haute.</p>
+ <p><b>Vos droits :</b> au Sénégal, la loi n° 2008-12 du 25 janvier 2008 protège les données personnelles ; la CDP (Commission de protection des données personnelles) la fait respecter. ${Cloud.on()?'Pour effacer la boutique du serveur, écrivez au support Sama Boutique.':'Pour tout effacer : « Mon compte » › « Effacer toutes les données de ce téléphone ».'}</p>
  <p><b>Clients :</b> notez seulement le nom et le numéro dont vous avez besoin, avec leur accord.</p>
- <p class="mute">Cette page changera quand la sauvegarde en ligne sera activée. Version complète : <a href="https://fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html" target="_blank" rel="noopener">fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html</a></p></div><button class="btn pri wide" data-act="close">${t('Fermer')}</button>`),
- newRec:()=>confirmPin('Créer un nouveau code de secours ? L’ancien ne marchera plus.',async()=>{const c=await setRecovery(me);save();showRecovery(c)}),
- switchU:logout,
+ <p class="mute">Version complète : <a href="https://fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html" target="_blank" rel="noopener">fmodoufall95-boop.github.io/sama-boutique-app/confidentialite.html</a></p></div><button class="btn pri wide" data-act="close">${t('Fermer')}</button>`),
+ newRec:()=>Cloud.on()?confirmSrv('Créer un nouveau code de secours ? L’ancien ne marchera plus.',async v=>{const r=await Cloud.call('new_recovery_code',{pin:v},v);if(!r.ok)return r.error;showRecovery(r.recovery_code)}):confirmPin('Créer un nouveau code de secours ? L’ancien ne marchera plus.',async()=>{const c=await setRecovery(me);save();showRecovery(c)}),
+ switchU:async()=>{if(Cloud.on()){try{await Cloud.sync()}catch(e){}}lockApp()},
  pickPlan:a=>{SB.plan=a.dataset.v;render()},pickMonths:a=>{SB.months=+a.dataset.v;render()},
  pay:a=>payNow(a.dataset.p),
  paySim:a=>{recordPayment(SB.plan||fitPlan(),SB.months,a.dataset.p,'SIMUL');closeModal();render();toast('Paiement enregistré. Merci !')},
@@ -837,13 +874,14 @@ const ACT={
  remind:a=>{const c=client(a.dataset.id);c.remindedAt=Date.now();save();setTimeout(render,300)},
  remindNo:a=>{toast(t('Ajoutez son numéro pour envoyer un rappel.'));openClient(a.dataset.id)},
  newProd:()=>openProduct(),editProd:a=>openProduct(a.dataset.id),
- delProd:a=>{const p=prod(a.dataset.id);confirmPin(`Supprimer « ${p.name} » ? Les ventes passées restent dans l’historique.`,()=>{db.products=db.products.filter(x=>x.id!==p.id);log('info',{text:`Produit supprimé : ${p.name}`});save();render();toast('Produit supprimé.')})},
- void:a=>{const o=db.ops.find(x=>x.id===a.dataset.id);confirmPin(`Annuler « ${opInfo(o).t} »${o.amount?' de '+fmt(o.amount):''} ? Le stock et la caisse seront corrigés.`,()=>{voidOp(o);save();render();toast('Opération annulée.')})},
+ delProd:a=>{const p=prod(a.dataset.id);confirmPin(`Supprimer « ${p.name} » ? Les ventes passées restent dans l’historique.`,()=>{db.products=db.products.filter(x=>x.id!==p.id);if(Cloud.on()&&!p._new)(db.cloud.delP||(db.cloud.delP=[])).push(p.id);log('info',{text:`Produit supprimé : ${p.name}`});save();render();toast('Produit supprimé.')})},
+ void:a=>{const o=db.ops.find(x=>x.id===a.dataset.id);if(Cloud.on()){confirmSrv(`Annuler « ${opInfo(o).t} »${o.amount?' de '+fmt(o.amount):''} ? Le stock et la caisse seront corrigés.`,async v=>{const r=await Cloud.call('void_op',{op:o.id,owner_pin:v},v);if(!r.ok)return r.error;closeModal();render();toast('Opération annulée.')});return}confirmPin(`Annuler « ${opInfo(o).t} »${o.amount?' de '+fmt(o.amount):''} ? Le stock et la caisse seront corrigés.`,()=>{voidOp(o);save();render();toast('Opération annulée.')})},
  newMember:openMember,
- resetM:a=>{const u=user(a.dataset.id);confirmPin(`Réinitialiser l’accès de ${u.name} ? Son code actuel ne marchera plus.`,()=>{u.pin=null;u.salt=null;u.act=newCode();u.fails=0;u.locks=0;u.lockUntil=0;log('info',{text:`Accès de ${u.name} réinitialisé`});save();render();showCode(u,'L’ancien code ne fonctionne plus.')})},
+ resetM:a=>{const u=user(a.dataset.id);if(Cloud.on()){confirmSrv(`Réinitialiser l’accès de ${u.name} ? Son code actuel ne marchera plus, sur tous ses appareils.`,async v=>{const r=await Cloud.call('reset_member',{member:u.id,owner_pin:v},v);if(!r.ok)return r.error;const n=user(u.id)||u;n.act=r.activation_code;n.pin=null;save();render();showCode(n,'L’ancien code ne fonctionne plus.')});return}confirmPin(`Réinitialiser l’accès de ${u.name} ? Son code actuel ne marchera plus.`,()=>{u.pin=null;u.salt=null;u.act=newCode();u.fails=0;u.locks=0;u.lockUntil=0;log('info',{text:`Accès de ${u.name} réinitialisé`});save();render();showCode(u,'L’ancien code ne fonctionne plus.')})},
  toggleM:a=>{const u=user(a.dataset.id);
   // Réactiver un vendeur compte comme en ajouter un : la formule doit le permettre (sinon : désactiver, payer moins, réactiver).
   if(!u.active&&u.role==='seller'){const st=subState().st,pl=PLANS[sub().plan];if(st!=='essai'&&sellersCount()>=pl.sellers){modal('Formule trop petite',`<p>Votre formule « ${esc(pl.label)} » permet ${pl.sellers} vendeur(s) actif(s). Pour réactiver ${esc(u.name)}, choisissez une formule plus grande.</p><a class="btn pri wide" href="#abonnement">${t('Mon abonnement')}</a>`);return}}
+  if(Cloud.on()){confirmSrv(`${u.active?'Désactiver':'Réactiver'} ${u.name} ?${u.active?' La personne ne pourra plus se connecter.':''}`,async v=>{const r=await Cloud.call('set_member_active',{member:u.id,is_active:!u.active,owner_pin:v},v);if(!r.ok)return r.error;closeModal();render();toast('Équipe mise à jour.')});return}
   const go=()=>{u.active=!u.active;log('info',{text:`${u.name} ${u.active?'réactivé':'désactivé'}`});save();render()};u.active?confirmPin(`Désactiver ${u.name} ? La personne ne pourra plus se connecter.`,go):go()},
  chgPin:openChangePin,
  cashStart:()=>{modal('Fonds de caisse au départ',`<form data-form="cash"><div class="field"><label for="cs">Montant (F)</label><input id="cs" inputmode="numeric" value="${db.shop.cashStart||0}"></div><button class="btn pri wide">Enregistrer</button></form>`)},
@@ -852,14 +890,17 @@ const ACT={
    modal('Sauvegarde prête',`<p>Gardez ce texte en lieu sûr (message à vous-même, e-mail). Il est chiffré : sans votre code, personne ne peut le lire.</p><div class="field"><label for="bk">Sauvegarde du ${esc(day(Date.now()))}</label><textarea id="bk" rows="5" readonly>${esc(txt)}</textarea></div><div class="row-btns"><button class="btn pri" data-act="copyBk">Copier</button><button class="btn" data-act="close">${t('Fermer')}</button></div>`);
    try{await navigator.clipboard.writeText(txt);toast('Sauvegarde copiée.')}catch(e){}})},
  copyBk:async()=>{const el=$('#bk');try{await navigator.clipboard.writeText(el.value)}catch(e){el.select();try{document.execCommand('copy')}catch(_){}}toast('Sauvegarde copiée.')},
- wipe:()=>confirmPin('Effacer toutes les données de la boutique sur ce téléphone ? Cette action est définitive.',()=>{ls.del(KEY);ls.del(PKEY);db=null;me=null;ss.del(SKEY);ob={step:1};auth={step:null};location.hash='';render()})
+ wipe:()=>Cloud.on()?logout():confirmPin('Effacer toutes les données de la boutique sur ce téléphone ? Cette action est définitive.',()=>{ls.del(KEY);ls.del(PKEY);db=null;me=null;ss.del(SKEY);ob={step:1};auth={step:null};location.hash='';render()})
 };
 
 const FORMS={
  ob1:()=>{ob.cc=$('#o-cc').value;const shop=$('#o-shop').value.trim(),name=$('#o-name').value.trim(),phone=normPhone($('#o-phone').value,ob.cc),agent=$('#o-agent').value.toUpperCase().replace(/[\s-]/g,'');Object.assign(ob,{shop,name,phone:phone||'',agent,err:''});if(!phone){ob.err=phErr();render();return}if(agent&&!AGENT_RE.test(agent)){ob.err='Code du commercial : 2 à 12 lettres ou chiffres, sans espace.';render();return}ob.step=2;render()},
- rec:async()=>{const u=user(auth.uid),v=$('#l-rec').value.replace(/\D/g,'');if((u.lockUntil||0)>Date.now()){auth.err=lockMsg(u);render();return}if(v.length!==10||await hashPin(v,u.recSalt)!==u.rec){auth.err=fail(u);render();return}u.fails=0;save();auth={step:'new1',uid:u.id,recover:true};render()},
- phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err=phErr();render();return}const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
- client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent=phErr();return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):''});save();closeModal();render();toast('Client enregistré.')},
+ rec:async()=>{const v0=$('#l-rec').value.replace(/\D/g,'');if(CLOUD&&(!db||Cloud.on())){if(v0.length!==10){auth.err='Le code de secours a 10 chiffres.';render();return}auth={step:'new1',phone:auth.phone,uid:auth.uid,code:v0,mode:'rec'};render();return}
+  const u=user(auth.uid),v=v0;if((u.lockUntil||0)>Date.now()){auth.err=lockMsg(u);render();return}if(v.length!==10||await hashPin(v,u.recSalt)!==u.rec){auth.err=fail(u);render();return}u.fails=0;save();auth={step:'new1',uid:u.id,recover:true};render()},
+ phone:()=>{const ph=normPhone($('#l-phone').value);auth.phone=$('#l-phone').value;if(!ph){auth.err=phErr();render();return}
+  if(CLOUD&&(!db||Cloud.on())){const u=db&&db.users.find(x=>x.phone===ph);if(u&&!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:'pin',phone:ph,uid:u?.id};render();return}
+  const u=db.users.find(x=>x.phone===ph);if(!u){auth.err='Ce numéro ne fait pas partie de l’équipe. Demandez au propriétaire de vous ajouter.';render();return}if(!u.active){auth.err='Cet accès est désactivé. Voyez avec le propriétaire.';render();return}auth={step:u.pin?'pin':'act',uid:u.id};render()},
+ client:f=>{const n=$('#cn').value.trim(),p=$('#cp').value.trim(),id=f.dataset.id;if(p&&!normPhone(p)){$('#cerr').textContent=phErr();return}if(id)Object.assign(client(id),{name:n,phone:p?normPhone(p):''});else db.clients.push({id:uid(),name:n,phone:p?normPhone(p):'',...(Cloud.on()?{_new:1}:{})});save();closeModal();render();toast('Client enregistré.')},
  country:()=>{db.shop.cc=$('#ccy').value;log('info',{text:`Pays de la boutique : ${(COUNTRIES.find(c=>c[0]===db.shop.cc)||['',''])[1]}`});save();closeModal();render();toast('Pays enregistré.')},
  caisse:()=>{const k=K.kind,v=num($('#ka').value),note=$('#kn').value.trim(),c=cash();let delta;
   if(k==='comptage'){if($('#ka').value.trim()===''){$('#kerr').textContent='Tapez l’argent compté.';return}delta=v-c;if(!delta){closeModal();toast('La caisse est juste.');return}}
@@ -876,11 +917,14 @@ const FORMS={
   if(!price){$('#perr').textContent='Tapez le prix de vente.';return}
   if(db.products.some(p=>p.id!==id&&p.name.toLowerCase()===name.toLowerCase())){$('#perr').textContent='Un produit porte déjà ce nom.';return}
   if(id){const p=prod(id),delta=stock-p.stock;Object.assign(p,{name,price,cost,alert});if(delta){p.stock=stock;log('ajust',{pid:id,name,delta})}}
-  else{db.products.push({id:uid(),name,price,cost,stock,alert});log('info',{text:`Produit ajouté : ${name} (${stock})`})}
+  else{db.products.push({id:uid(),name,price,cost,stock,alert,...(Cloud.on()?{_new:1}:{})});log('info',{text:`Produit ajouté : ${name} (${stock})`})}
   save();closeModal();render();toast('Produit enregistré.')},
  member:()=>{const st=subState().st,pl=PLANS[sub().plan];if(st!=='essai'&&sellersCount()>=pl.sellers){$('#merr').textContent=`Votre formule « ${pl.label} » permet ${pl.sellers} vendeur(s). Choisissez une formule plus grande dans « Mon abonnement ».`;return}
   const n=$('#mn').value.trim(),ph=normPhone($('#mp').value);if(!ph){$('#merr').textContent=phErr();return}if(db.users.some(u=>u.phone===ph)){$('#merr').textContent='Ce numéro est déjà dans l’équipe.';return}
+  if(Cloud.on()){$('#merr').textContent='Envoi…';Cloud.call('add_member',{member_name:n,phone:ph}).then(r=>{if(!r.ok){$('#merr').textContent=r.error;return}const u=db.users.find(x=>x.phone===ph);if(!u){$('#merr').textContent='Ajouté. Rouvrez « Équipe ».';return}u.act=r.activation_code;save();render();showCode(u,'Vendeur ajouté.')});return}
   const u={id:uid(),name:n,phone:ph,role:'seller',active:true,pin:null,salt:null,act:newCode()};db.users.push(u);log('info',{text:`${n} ajouté à l’équipe`});save();render();showCode(u,'Vendeur ajouté.')},
+ delAcc:()=>{const n=$('#dn').value.trim();if(n.toLowerCase()!==db.shop.name.trim().toLowerCase()){$('#derr').textContent='Le nom ne correspond pas.';return}
+  confirmSrv('Dernière étape : tapez votre code pour supprimer définitivement le compte et la boutique.',async v=>{const r=await Cloud.call('delete_shop',{owner_pin:v,confirm_name:n},v);if(!r.ok)return r.error;forget();toast('Compte et boutique supprimés.')})},
  cash:()=>{db.shop.cashStart=num($('#cs').value);save();closeModal();render();toast('Fonds de caisse enregistré.')}
 };
 
@@ -905,11 +949,12 @@ document.addEventListener('keydown',e=>{
  if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('b');
 });
 let idle=Date.now();['pointerdown','keydown'].forEach(t=>addEventListener(t,()=>{idle=Date.now()},{passive:true}));
-setInterval(()=>{if(me&&Date.now()-idle>15*60e3){logout();toast('Verrouillé après 15 minutes sans activité.')}},30e3);
+setInterval(()=>{if(me&&Date.now()-idle>15*60e3){lockApp();toast('Verrouillé après 15 minutes sans activité.')}},30e3);
 addEventListener('hashchange',()=>{if(me){closeModal();render()}});
 // Données modifiées dans un autre onglet : on recharge pour ne pas écraser son travail.
 addEventListener('storage',e=>{if(e.key!==KEY)return;if(!e.newValue){location.reload();return}try{db=JSON.parse(e.newValue)}catch(_){return}if(me)me=user(me.id)||null;closeModal();render()});
 
+if(CLOUD)Cloud=SamaCloud({get db(){return db},set db(v){db=v},get me(){return me},set me(v){me=v},cleanData,setUserPin,checkPin,save,uid,toast,render,ic,esc,$,KEY,IDB,user});
 render();
 // Copie IndexedDB : reprise si localStorage est vide, abîmé ou plus ancien ; sinon création de la copie.
 IDB.get(KEY).then(s=>{let d=null;try{d=s&&JSON.parse(s)}catch(e){}
