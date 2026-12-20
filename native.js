@@ -33,6 +33,15 @@
   }
  }
 
+ // ---- 3. Fichier à garder ou envoyer (copie de la boutique) ----
+ // Écrit le fichier dans le cache de l'appli puis ouvre le menu Partager d'Android (WhatsApp, e-mail, Drive…).
+ if(has('Filesystem')&&has('Share')){
+  window.SB_SHARE=function(name,text){
+   return call('Filesystem','writeFile',{path:name,data:text,directory:'CACHE',encoding:'utf8'})
+    .then(function(r){return call('Share','share',{title:name,files:[r.uri],dialogTitle:'Envoyer la copie'})});
+  };
+ }
+
  // ---- 2. Voix native ----
  if(has('TextToSpeech')){
   var langs=null;
