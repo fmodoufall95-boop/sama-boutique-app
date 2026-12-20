@@ -246,7 +246,7 @@ if(migratePhones(db))try{ls.set(KEY,JSON.stringify(db))}catch(e){}{const ph=ls.g
 lang=ls.get(LKEY)==='wo'?'wo':'fr';
 const langSw=()=>`<div class="chips lang" role="group" aria-label="Langue">${[['fr','Français'],['wo','Wolof']].map(([k,l])=>`<button type="button" class="chip${lang===k?' on':''}" data-act="lang" data-v="${k}" aria-pressed="${lang===k}">${l}</button>`).join('')}<button type="button" class="chip voice${voiceOn?' on':''}" data-act="voice" aria-pressed="${voiceOn}">${ic('vol',18)} ${voiceOn?t('Voix : oui'):t('Voix : non')}</button></div>`;
 let storeFull=false;
-function save(){if(!db)return;db.rev=(db.rev||0)+1;const s=JSON.stringify(db);
+function save(){if(!db)return;shrinkPins();db.rev=(db.rev||0)+1;const s=JSON.stringify(db);
  try{localStorage.setItem(KEY,s)}catch(e){if(!storeFull){storeFull=true;setTimeout(()=>modal('Mémoire presque pleine','<p>Le téléphone n’a presque plus de place pour Sama Boutique. Vos données sont gardées dans une autre mémoire, mais <b>faites une sauvegarde maintenant</b> (Mon compte › Sauvegarde) et libérez de la place sur le téléphone.</p><button class="btn pri wide" data-act="close">OK</button>'),50)}}
  IDB.set(KEY,s);Cloud.kick()}
 let me=null;
@@ -293,9 +293,16 @@ const WEAK='Code trop facile à deviner (ex. 123456, 111111). Choisissez-en un a
 const MAXTRY=5;
 function lockMsg(u){return `Trop d’essais. Accès bloqué jusqu’à ${hm(u.lockUntil)}.`}
 function fail(u){u.fails=(u.fails||0)+1;if(u.fails>=MAXTRY){u.locks=(u.locks||0)+1;u.lockUntil=Date.now()+5*60e3*2**(u.locks-1);u.fails=0;save();return lockMsg(u)}save();const r=MAXTRY-u.fails;return `Code incorrect. Encore ${r} essai${r>1?'s':''}.`}
+// Boutique en ligne : le téléphone ne garde qu'une empreinte PARTIELLE du code (10 bits, « t:… »).
+// Elle suffit pour rouvrir l'appli sans internet, mais un téléphone volé ne permet plus de retrouver le code :
+// environ 1 000 codes sur 1 000 000 correspondent, et le serveur bloque après 5 essais (attente doublée à chaque fois).
+// Avec internet, le code est toujours vérifié par le serveur. Boutique sur ce téléphone seulement : empreinte complète.
+const TBITS=10,tpin=h=>{const b=atob(h);return 't:'+(((b.charCodeAt(0)<<8)|b.charCodeAt(1))&((1<<TBITS)-1))};
+function shrinkPins(){if(!db||!db.cloud||!db.cloud.shop||db.cloud.mig)return false;let n=0;for(const u of db.users||[])if(u.pin&&!String(u.pin).startsWith('t:')){u.pin=tpin(u.pin);n++}return n>0}
 async function checkPin(u,v){
  if((u.lockUntil||0)>Date.now())return lockMsg(u);
- if(await hashPin(v,u.salt)===u.pin){u.fails=0;u.locks=0;u.lockUntil=0;save();return null}
+ const h=await hashPin(v,u.salt);
+ if(String(u.pin).startsWith('t:')?tpin(h)===u.pin:h===u.pin){u.fails=0;u.locks=0;u.lockUntil=0;save();return null}
  return fail(u);
 }
 async function setUserPin(u,v){u.salt=uid();u.pin=await hashPin(v,u.salt);u.fails=0;u.locks=0;u.lockUntil=0;delete u.act}
@@ -1012,6 +1019,7 @@ addEventListener('hashchange',()=>{if(me){closeModal();render()}});
 // Données modifiées dans un autre onglet : on recharge pour ne pas écraser son travail.
 addEventListener('storage',e=>{if(e.key!==KEY)return;if(!e.newValue){location.reload();return}try{db=JSON.parse(e.newValue)}catch(_){return}if(me)me=user(me.id)||null;closeModal();render()});
 
+if(shrinkPins())save(); // téléphones déjà en ligne : on retire l'empreinte complète dès l'ouverture
 if(CLOUD)Cloud=SamaCloud({get db(){return db},set db(v){db=v},get me(){return me},set me(v){me=v},cleanData,setUserPin,checkPin,save,uid,toast,render,ic,esc,$,KEY,IDB,user,forget});
 Cloud.kick(2500);
 render();
