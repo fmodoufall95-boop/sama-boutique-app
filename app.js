@@ -45,12 +45,25 @@ const COUNTRIES=[['221','Sénégal'],['223','Mali'],['224','Guinée'],['225','C�
 const CC=()=>(typeof db!=='undefined'&&db&&db.shop&&db.shop.cc)||(typeof ob!=='undefined'&&ob.cc)||'221';
 const fullPhone=p=>/^[37]\d{8}$/.test(String(p||''))?'221'+p:String(p||'');
 const splitCC=p=>{p=fullPhone(p);const c=COUNTRIES.map(x=>x[0]).sort((a,b)=>b.length-a.length).find(c=>p.startsWith(c));return c?[c,p.slice(c.length)]:['',p]};
-const fmtPhone=p=>{if(!p)return'';const [c,n]=splitCC(p);const loc=c==='221'?n.replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/,'$1 $2 $3 $4'):n.replace(/(\d{2})(?=\d)/g,'$1 ');return c===CC()?loc:'+'+(c?c+' ':'')+loc};
+const fmtPhone=p=>{if(!p)return'';const [c,n]=splitCC(p);const loc=c==='221'?n.replace(/^(\d{2})(\d{3})(\d{2})(\d{2})$/,'$1 $2 $3 $4'):n.replace(/\B(?=(\d{2})+$)/g,' ');return c===CC()?loc:'+'+(c?c+' ':'')+loc};
 const phEx=()=>CC()==='221'?'77 123 45 67':'';
-const phErr=()=>`Numéro incorrect.${CC()==='221'?' Exemple : 77 123 45 67.':''} Autre pays : commencez par + et l’indicatif.`;
-const PH_HINT='<p class="note" style="margin-top:-6px">Numéro d’un autre pays : commencez par + et l’indicatif (ex. +33…).</p>';
+const phErr=()=>`Numéro incorrect.${CC()==='221'?' Exemple : 77 123 45 67.':''} Numéro d’un autre pays : choisissez d’abord le pays dans la liste.`;
+const PH_HINT='<p class="note" style="margin-top:-6px">Numéro d’un autre pays : changez le pays au-dessus du numéro.</p>';
+const ccOf=f=>COUNTRIES.map(x=>x[0]).sort((a,b)=>b.length-a.length).find(c=>String(f).startsWith(c))||'';
+// Liste des pays à côté de chaque champ numéro : choisir un pays écrit « +indicatif » devant le numéro, que normPhone comprend.
+// Sans choix, le numéro est lu avec le pays de la boutique (ou celui choisi à la création).
+const telBase=i=>i.id==='o-phone'&&$('#o-cc')?$('#o-cc').value:CC();
+const telLocal=v=>{v=String(v||'').trim();if(v.startsWith('+')){const d=v.replace(/\D/g,''),c=ccOf(d);return c?d.slice(c.length):d}return v};
+function telSync(i){const sel=i.previousElementSibling;if(!sel||sel.tagName!=='SELECT')return;const v=i.value.trim();const c=v.startsWith('+')?ccOf(v.replace(/\D/g,'')):'';sel.value=c||telBase(i);i.placeholder=sel.value==='221'?'77 123 45 67':''}
+function telWrap(root){root.querySelectorAll('input[inputmode=tel]:not([data-cc])').forEach(i=>{i.dataset.cc='1';const w=document.createElement('div');w.className='phrow';
+ const sel=document.createElement('select');sel.setAttribute('aria-label','Pays du numéro');sel.className='phcc';sel.innerHTML=COUNTRIES.map(([c,n])=>`<option value="${c}">${esc(n)} (+${c})</option>`).join('');
+ i.parentNode.insertBefore(w,i);w.append(sel,i);telSync(i);
+ sel.addEventListener('change',()=>{const loc=telLocal(i.value).replace(/^0+(?=\d)/,sel.value==='39'?'0':'');i.value=sel.value===telBase(i)?loc:`+${sel.value} ${loc}`.trim();i.placeholder=sel.value==='221'?'77 123 45 67':'';i.focus()});
+ i.addEventListener('input',()=>{if(i.value.trim().startsWith('+'))telSync(i)})})}
+new MutationObserver(()=>telWrap(document)).observe(document.documentElement,{childList:true,subtree:true});
+document.addEventListener('change',e=>{if(e.target.id==='o-cc'){const i=$('#o-phone');if(i&&!i.value.trim().startsWith('+'))telSync(i)}});
 const normPhone=(s,cc=CC())=>{const raw=String(s||'').trim();let d=raw.replace(/\D/g,'');if(!d)return null;let f;
- if(raw.startsWith('+'))f=d;else if(d.startsWith('00'))f=d.slice(2);else if(cc==='221')f=d.startsWith('221')&&d.length===12?d:'221'+d;else f=cc+d.replace(/^0+/,'');
+ if(raw.startsWith('+')||d.startsWith('00')){f=raw.startsWith('+')?d:d.slice(2);const c=ccOf(f);if(c&&c!=='39')f=c+f.slice(c.length).replace(/^0+/,'')}else if(cc==='221')f=d.startsWith('221')&&d.length===12?d:'221'+d;else f=cc+d.replace(/^0+/,'');
  if(f.startsWith('221'))return /^221[37]\d{8}$/.test(f)?f:null;return /^[1-9]\d{7,14}$/.test(f)?f:null};
 const initial=s=>(String(s||'?').trim()[0]||'?').toUpperCase();
 const PAY={especes:'Espèces',wave:'Wave',om:'Orange Money',credit:'À crédit'};
