@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self' https://edjjrgabklqsotswarxx.supabase.co; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sama Boutique — Supprimer mon compte</title>
+<meta name="theme-color" content="#1d5440">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5ef,#0f1814);--card:light-dark(#fff,#16221c);--ink:light-dark(#14231d,#eaf0e8);--mute:light-dark(#5b675f,#a3b0a7);--line:light-dark(#e5e3d8,#2a3a31);--gt:light-dark(#1d5440,#8fd0ae)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 18px 60px}
+header{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+header img{width:48px;height:48px}
+h1{font-size:1.6rem;line-height:1.2;margin:0}
+h2{font-size:1.15rem;margin:28px 0 6px;color:var(--gt)}
+.mute{color:var(--mute);font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-top:14px}
+a{color:var(--gt)}
+li{margin:4px 0}
+form{display:grid;gap:12px;margin-top:10px}
+label{font-weight:600;display:block;margin-bottom:4px}
+input,select{width:100%;box-sizing:border-box;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400}.chk input{width:auto;margin-top:6px}
+button{font:inherit;font-weight:700;padding:13px;border:0;border-radius:12px;background:#b3261e;color:#fff;cursor:pointer}
+button:disabled{opacity:.6}
+#msg.err{color:#b3261e;font-weight:600}#msg.ok{color:var(--gt);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header><img src="icon.svg" alt=""><h1>Sama Boutique<br><span class="mute" style="font-size:1rem;font-weight:500">Supprimer mon compte et mes données</span></h1></header>
+<p>Cette page permet de supprimer votre compte <b>Sama Boutique</b> sans ouvrir l’application. Développeur : Sama Boutique.</p>
+
+<h2>Propriétaire d’une boutique : supprimer maintenant</h2>
+<div class="card">
+<p>Tout est effacé <b>immédiatement et définitivement</b> du serveur : boutique, équipe, appareils, produits, clients, opérations et paiements. Les vendeurs ne pourront plus se connecter. Pensez à faire une copie avant (application : Mon compte › Copie de ma boutique).</p>
+<form id="f" autocomplete="off">
+<div><label for="cc">Pays du numéro</label><select id="cc"></select></div>
+<div><label for="ph">Votre numéro de téléphone</label><input id="ph" inputmode="tel" placeholder="77 123 45 67" required></div>
+<div><label for="pin">Votre code secret (6 chiffres)</label><input id="pin" type="password" inputmode="numeric" maxlength="6" required></div>
+<div><label for="name">Nom de la boutique, tel qu’il apparaît dans l’application</label><input id="name" required></div>
+<label class="chk"><input id="sure" type="checkbox"> Je comprends que la suppression est définitive.</label>
+<button id="go">Supprimer définitivement</button>
+</form>
+<p id="msg" role="status" aria-live="polite"></p>
+</div>
+
+<h2>Dans l’application</h2>
+<p>Propriétaire : <b>Plus › Mon compte › « Supprimer mon compte et la boutique »</b>, puis le nom de la boutique et votre code.</p>
+
+<h2>Code oublié ou téléphone perdu</h2>
+<p>Utilisez d’abord votre <b>code de secours</b> (application : « Code oublié ? ») pour choisir un nouveau code, puis supprimez ci-dessus. Sans code de secours, écrivez à l’adresse e-mail du développeur indiquée sur la fiche Sama Boutique dans Google Play, en précisant le numéro du propriétaire et le nom de la boutique : nous vérifions qu’il s’agit bien de vous, puis nous supprimons tout sous 30 jours au plus.</p>
+
+<h2>Vendeur</h2>
+<p>Un vendeur demande au propriétaire de désactiver son accès (Équipe). Pour que son nom et son numéro soient aussi effacés, il écrit à la même adresse e-mail en indiquant son numéro : nous les effaçons sous 30 jours au plus. Les ventes qu’il a enregistrées restent dans les comptes de la boutique, sans son nom ni son numéro.</p>
+
+<h2>Ce qui reste</h2>
+<p>Rien n’est conservé sur le serveur après la suppression, sauf dans les sauvegardes chiffrées, effacées automatiquement au bout de 30 jours au plus. Voir aussi la <a href="confidentialite.html">politique de confidentialité</a>.</p>
+</main>
+<script src="config.js"></script>
+<script src="suppression.js"></script>
+</body>
+</html>
