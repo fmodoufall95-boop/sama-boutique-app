@@ -67,7 +67,7 @@ function SamaCloud(A){
   const [s]=await http(`/rest/v1/shops?select=id,name,cash_start,country_code,agent_code,plan,trial_ends_at,paid_until,created_at&id=eq.${c.shop}`);
   if(!s){const x=new Error('locked');x.locked=true;throw x}
   const [mem,prods,costs,cls,ops,team]=await Promise.all([
-   all('members','select=id,name,phone,role,active&order=created_at'),
+   all('members','select=id,name,phone,role,active,removed_at&order=created_at'),
    all('products',`select=id,name,price,stock,alert,deleted,updated_at&updated_at=gte.${back(c.tp)}&order=updated_at`),
    own?all('product_costs','select=product_id,cost'):[],
    all('clients',`select=id,name,phone,deleted,updated_at&updated_at=gte.${back(c.tc)}&order=updated_at`),
@@ -81,7 +81,7 @@ function SamaCloud(A){
   // Équipe : les codes secrets restent sur le serveur ; seul l'appareil garde l'empreinte de ceux qui s'y sont connectés.
   const tm=new Map((team||[]).map(x=>[x.member_id,x]));
   A.db.users=mem.map(m=>{const u=A.db.users.find(x=>x.id===m.id)||{};const t=tm.get(m.id);
-   const n={...u,...clean({id:m.id,name:m.name,phone:m.phone,role:m.role,active:!!m.active})};
+   const n={...u,...clean({id:m.id,name:m.name,phone:m.phone||'',role:m.role,active:!!m.active})};if(m.removed_at){n.removed=1;delete n.pin;delete n.salt;delete n.act}else delete n.removed;
    if(t){n.act=/^\d{6}$/.test(t.activation_code||'')?t.activation_code:null;n.lockUntil=t.lock_until?ms(t.lock_until):0;n.devices=+t.devices||0}
    return n});
   // Produits
@@ -168,6 +168,8 @@ function SamaCloud(A){
 
  // L'appareil est-il encore ouvert côté serveur (12 h après le code) ?
  async function unlocked(){if(!A.me)return false;const r=await http(`/rest/v1/devices?select=unlocked_until,revoked&member_id=eq.${A.me.id}`);
+  // Vendeur retiré de l'équipe par le propriétaire : plus aucun appareil à son nom → la copie du téléphone est effacée.
+  if(!r.length&&A.me.role==='seller'){const e=new Error('removed');e.removed=true;throw e}
   return r.some(d=>!d.revoked&&ms(d.unlocked_until)>Date.now()+60e3)}
 
  async function sync(){
@@ -179,7 +181,7 @@ function SamaCloud(A){
    await push();await pull();S.st=S.need?'locked':'ok';S.last=Date.now();if(S.last-(A.db.cloud.at||0)>3e5)A.db.cloud.at=S.last;
    if(S.rej){toast(`${S.rej} opération(s) refusée(s) par le serveur (abonnement terminé ?).`);S.rej=0}
    if(JSON.stringify(A.db)!==before){save0();rerender()}}
-  catch(e){S.st=e.net?'off':e.locked?'locked':'err';S.msg=e.message}
+  catch(e){if(e.removed){S.busy=false;A.forget();A.toast('Votre accès à cette boutique a été retiré par le propriétaire.');return}S.st=e.net?'off':e.locked?'locked':'err';S.msg=e.message}
   finally{S.busy=false;paint()}}
  // Ré-affichage sans fermer une fenêtre ouverte ni perdre une saisie en cours.
  function rerender(){if(!A.me)return;A.me=user(A.me.id)||null;if(!A.me){render();return}if($('#modal').innerHTML)return;const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;const y=scrollY;render();scrollTo(0,y)}
@@ -212,6 +214,8 @@ function SamaCloud(A){
    const u=A.db&&A.db.cloud&&A.db.users.find(x=>x.phone===phone&&x.active);
    if(u&&u.pin){const err=await checkPin(u,pin);if(err)return {error:err};S.st='locked';return {ok:true,user:u,offline:true}}
    return {error:'Pas de connexion internet. La première connexion sur un appareil demande internet.'}}
+  // Numéro retiré de l'équipe : la copie restée sur ce téléphone est effacée.
+  if(!r.ok&&/pas de compte/.test(r.error||'')&&A.db&&A.db.cloud&&A.db.users.some(x=>x.phone===phone&&x.role==='seller')&&!A.db.users.some(x=>x.role==='owner'&&x.pin)){A.forget()}
   if(!r.ok)return r;return open(r,pin)}
  async function activate(phone,code,pin){let r;try{r=await rpc('activate_device',{phone,activation_code:code,new_pin:pin})}catch(e){return {error:e.message}}
   if(!r.ok)return r;const s=await rpc('unlock',{phone,pin}).catch(e=>({error:e.message}));if(!s.ok)return s;return open(s,pin)}
