@@ -37,6 +37,8 @@ function SamaCloud(A){
    setTok(await http('/auth/v1/signup',{method:'POST',body:{data:{}},auth:false}));
   }finally{pend=null}})())}
  function setTok(j){if(!j||!j.access_token)throw new Error('Session refusée par le serveur.');tok={at:j.access_token,rt:j.refresh_token,exp:j.expires_at?j.expires_at*1000:Date.now()+(j.expires_in||3600)*1000};keepTok()}
+ // Identité de la session de cet appareil (champ « sub » du jeton).
+ const sub=()=>{try{return JSON.parse(atob(tok.at.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub||null}catch(e){return null}};
  const rpc=(fn,args)=>http('/rest/v1/rpc/'+fn,{method:'POST',body:args||{}});
  async function all(table,q){const out=[];for(let off=0;;off+=1000){const r=await http(`/rest/v1/${table}?${q}&limit=1000&offset=${off}`);out.push(...r);if(r.length<1000)return out}}
  const ins=(table,rows,prefer='return=minimal')=>http('/rest/v1/'+table,{method:'POST',body:rows,headers:{Prefer:prefer}});
@@ -202,7 +204,7 @@ function SamaCloud(A){
    if(A.db.cloud&&A.db.ops.some(o=>!o._s&&o.type!=='info'))return {error:'Ce téléphone a des saisies d’une autre boutique pas encore envoyées. Connectez d’abord cette boutique à internet.'};
    if(!A.db.cloud&&A.db.ops.length>1)return {error:'Ce téléphone contient une boutique enregistrée sans compte en ligne. Effacez-la d’abord (Mon compte), ou connectez-vous avec son numéro.'}}
   if(!A.db||A.db.demo||!A.db.cloud||A.db.cloud.shop!==res.shop_id)A.db=fresh(res.shop_id,res.role);
-  A.db.cloud.role=res.role;
+  A.db.cloud.role=res.role;A.db.cloud.uid=sub();
   const prev=A.me;A.me={id:res.member_id,role:res.role};
   try{await pull()}catch(e){A.me=prev;if(!A.db.users.length)A.db=null;return {error:e.net?'Connexion coupée pendant le chargement. Réessayez.':'Chargement impossible : '+e.message}}
   const u=user(res.member_id);A.me=prev;if(!u)return {error:'Compte introuvable.'};
@@ -215,7 +217,11 @@ function SamaCloud(A){
    if(u&&u.pin){const err=await checkPin(u,pin);if(err)return {error:err};S.st='locked';return {ok:true,user:u,offline:true}}
    return {error:'Pas de connexion internet. La première connexion sur un appareil demande internet.'}}
   // Numéro retiré de l'équipe : la copie restée sur ce téléphone est effacée.
-  if(!r.ok&&/pas de compte/.test(r.error||'')&&A.db&&A.db.cloud&&A.db.users.some(x=>x.phone===phone&&x.role==='seller')&&!A.db.users.some(x=>x.role==='owner'&&x.pin)){A.forget()}
+  // Le serveur ne dit plus si un numéro a un compte : on regarde si CET appareil (même session qu'à la connexion)
+  // est encore rattaché au vendeur (lecture permise sans code). Plus aucune ligne = retiré par le propriétaire.
+  // Un code mal tapé ou une nouvelle session n'efface rien.
+  if(!r.ok&&A.db&&A.db.cloud&&!A.db.users.some(x=>x.role==='owner'&&x.pin)){const u=A.db.users.find(x=>x.phone===phone&&x.role==='seller');
+   if(u&&A.db.cloud.uid&&sub()===A.db.cloud.uid){const d=await http(`/rest/v1/devices?select=member_id&member_id=eq.${u.id}`).catch(()=>null);if(d&&!d.length){const t='Votre accès à cette boutique a été retiré par le propriétaire.';A.forget();A.toast(t);return {error:t}}}}
   if(!r.ok)return r;return open(r,pin)}
  async function activate(phone,code,pin){let r;try{r=await rpc('activate_device',{phone,activation_code:code,new_pin:pin})}catch(e){return {error:e.message}}
   if(!r.ok)return r;const s=await rpc('unlock',{phone,pin}).catch(e=>({error:e.message}));if(!s.ok)return s;return open(s,pin)}

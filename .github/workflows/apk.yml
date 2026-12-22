@@ -54,6 +54,14 @@ jobs:
           npm ci
           npm audit --omit=dev --audit-level=high
           npx cap add android
+          # Les données de la boutique (copie de travail) ne partent ni dans les sauvegardes Google
+          # ni dans un transfert vers un autre téléphone : elles se retrouvent sur le serveur après connexion.
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:allowBackup="true"/android:allowBackup="false" android:dataExtractionRules="@xml\/data_extraction_rules"/' "$M"
+          grep -q 'android:allowBackup="false"' "$M" || { echo "::error::allowBackup non désactivé"; exit 1; }
+          mkdir -p android/app/src/main/res/xml
+          R='<exclude domain="root" path="."/><exclude domain="file" path="."/><exclude domain="database" path="."/><exclude domain="sharedpref" path="."/><exclude domain="external" path="."/>'
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules><cloud-backup>%s</cloud-backup><device-transfer>%s</device-transfer></data-extraction-rules>\n' "$R" "$R" > android/app/src/main/res/xml/data_extraction_rules.xml
           npm run assets
           npx cap sync android
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"0.1.${{ github.run_number }}\"/" android/app/build.gradle
